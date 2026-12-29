@@ -61,14 +61,6 @@
       border-color: #6b6b78;
       background: #222228;
     }
-    .btn-primary {
-      border-color: #4f7a72;
-      color: #b7f5e8;
-    }
-    .btn-primary:hover {
-      border-color: #7df9c0;
-      background: #182723;
-    }
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -148,17 +140,16 @@
       <div class="sub" id="meta">Interactive HTML / ASCII desktop wallpapers</div>
     </div>
     <div class="header-links">
-      <a class="btn btn-primary" href="live.html">Open Live Loader</a>
-      <button class="btn" id="copyLive">Copy Live URL</button>
+      <a class="btn" href="https://github.com/nicabisha/lively-wallpapers" target="_blank" rel="noopener">GitHub</a>
     </div>
   </header>
 
   <section class="grid" id="grid"></section>
 
   <footer>
-    Click <strong>Copy URL</strong> on any card to grab a pinned auto-updating URL (<code>live.html?w=...</code>) for Lively Wallpaper.
-    To update a wallpaper, bump its own <code>version</code> in <code>config.json</code> and push—only desktops running that wallpaper reload.
-    Use plain <code>live.html</code> if you want one URL that follows <code>active</code>, or add <code>?poll=3</code> while editing locally.
+    Click <strong>Copy URL</strong> on any card to grab an auto-updating URL (<code>live.html?w=...</code>) for Lively Wallpaper.
+    To update a wallpaper, bump its <code>version</code> in <code>config.json</code> and push—only desktops running that wallpaper reload.
+    Add <code>?poll=3</code> while editing locally.
   </footer>
 </main>
 
@@ -235,10 +226,6 @@ function render(cfg) {
     grid.appendChild(card);
   }
 }
-
-document.getElementById("copyLive").addEventListener("click", e => {
-  copyText(makeUrl("live.html"), e.currentTarget, "Copy Live URL");
-});
 
 if (location.protocol === "file:") {
   render(FALLBACK);
