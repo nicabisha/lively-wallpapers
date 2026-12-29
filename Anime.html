@@ -441,25 +441,27 @@ function drawChibiTeto(now, openAmt) {
   octx.quadraticCurveTo(50, -142, 54, -132);
   octx.quadraticCurveTo(46, -124, 24, -124);
   octx.bezierCurveTo(78, -118, 124, -84, 124, -18);
-  // Right sweeping cheek lock curling inward at bottom
+  // Right sweeping cheek lock (stays cleanly outside the right eye)
   octx.bezierCurveTo(132, 34, 128, 86, 108, 114);
-  octx.quadraticCurveTo(108, 92, 96, 68);
-  octx.quadraticCurveTo(86, 86, 72, 100);
-  octx.bezierCurveTo(78, 66, 80, 26, 72, -16);
-  // Right spiky forehead bangs
-  octx.lineTo(54, -52);
-  octx.lineTo(44, -22);
-  // Big center bang dipping sharply between eyes!
-  octx.lineTo(24, 22);
-  octx.lineTo(6, 4);
-  octx.lineTo(-4, 18);
-  octx.lineTo(-24, -4);
-  octx.lineTo(-46, -54);
-  // Left spiky forehead & sweeping curved cheek lock
-  octx.lineTo(-72, -16);
-  octx.bezierCurveTo(-80, 26, -78, 66, -72, 100);
-  octx.quadraticCurveTo(-86, 86, -96, 68);
-  octx.quadraticCurveTo(-108, 92, -108, 114);
+  octx.quadraticCurveTo(106, 92, 98, 72);
+  octx.quadraticCurveTo(92, 86, 82, 98);
+  octx.bezierCurveTo(92, 66, 92, 26, 86, -16);
+  // Arch cleanly above right eye
+  octx.lineTo(62, -68);
+  octx.lineTo(36, -24);
+  // Cute center bang dipping strictly between the two eyes
+  octx.lineTo(20, 6);
+  octx.lineTo(8, -10);
+  octx.lineTo(-4, 14);
+  octx.lineTo(-18, -12);
+  octx.lineTo(-28, -28);
+  // Arch cleanly above left eye
+  octx.lineTo(-52, -72);
+  // Left sweeping cheek lock (stays cleanly outside the left eye)
+  octx.lineTo(-86, -16);
+  octx.bezierCurveTo(-92, 26, -92, 66, -82, 98);
+  octx.quadraticCurveTo(-92, 86, -98, 72);
+  octx.quadraticCurveTo(-106, 92, -108, 114);
   octx.bezierCurveTo(-128, 86, -132, 34, -124, -18);
   octx.closePath();
   octx.fill();

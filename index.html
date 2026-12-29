@@ -247,17 +247,12 @@ function render(cfg) {
     openBtn.href = w.file;
     openBtn.textContent = "Open";
 
-    const liveBtn = document.createElement("a");
-    liveBtn.className = "btn";
-    liveBtn.href = `live.html?w=${encodeURIComponent(w.file)}`;
-    liveBtn.textContent = "Pinned Live";
-
     const copyBtn = document.createElement("button");
     copyBtn.className = "btn";
     copyBtn.textContent = "Copy URL";
     copyBtn.addEventListener("click", () => copyText(makeUrl(`live.html?w=${encodeURIComponent(w.file)}`), copyBtn, "Copy URL"));
 
-    actions.append(openBtn, liveBtn, copyBtn);
+    actions.append(openBtn, copyBtn);
     body.append(h, p, actions);
     card.append(wrap, body);
     grid.appendChild(card);
