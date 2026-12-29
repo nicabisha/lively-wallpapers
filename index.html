@@ -13,14 +13,25 @@
       color: #e4e4e7;
       font-family: Consolas, "Courier New", monospace;
     }
+    #pond {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+      z-index: 0;
+    }
     main {
+      position: relative;
+      z-index: 1;
       max-width: 980px;
       margin: 0 auto;
       padding: 48px 24px 64px;
     }
     header {
       margin-bottom: 36px;
-      border-bottom: 1px solid #26262b;
+      border-bottom: 1px solid rgba(56, 56, 66, 0.7);
       padding-bottom: 20px;
       display: flex;
       flex-wrap: wrap;
@@ -36,7 +47,7 @@
       text-transform: uppercase;
     }
     .sub {
-      color: #8c8c96;
+      color: #93939f;
       font-size: 12px;
     }
     .header-links {
@@ -48,42 +59,45 @@
       display: inline-block;
       color: #e4e4e7;
       text-decoration: none;
-      border: 1px solid #32323a;
-      background: #19191d;
+      border: 1px solid #383842;
+      background: rgba(25, 25, 29, 0.85);
       padding: 7px 12px;
       border-radius: 6px;
       font-size: 12px;
       font-family: inherit;
       cursor: pointer;
       transition: border-color 0.15s, background 0.15s;
+      backdrop-filter: blur(6px);
     }
     .btn:hover {
       border-color: #6b6b78;
-      background: #222228;
+      background: rgba(38, 38, 46, 0.92);
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 20px;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 22px;
     }
     .card {
-      background: #17171b;
-      border: 1px solid #26262b;
+      background: rgba(23, 23, 27, 0.84);
+      border: 1px solid rgba(52, 52, 62, 0.8);
       border-radius: 10px;
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      transition: border-color 0.15s;
+      backdrop-filter: blur(8px);
+      transition: border-color 0.15s, background 0.15s;
     }
     .card:hover {
-      border-color: #45454f;
+      border-color: #555563;
+      background: rgba(26, 26, 31, 0.9);
     }
     .preview-wrap {
       position: relative;
-      height: 170px;
+      height: 200px;
       background: #0d0d10;
       overflow: hidden;
-      border-bottom: 1px solid #26262b;
+      border-bottom: 1px solid rgba(46, 46, 54, 0.9);
     }
     .preview-wrap iframe {
       width: 200%;
@@ -94,7 +108,7 @@
       pointer-events: none;
     }
     .body {
-      padding: 16px;
+      padding: 18px;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -108,31 +122,32 @@
     .desc {
       margin: 0;
       font-size: 12px;
-      line-height: 1.5;
-      color: #9b9ba6;
+      line-height: 1.55;
+      color: #a0a0ac;
       flex: 1;
     }
     .actions {
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
-      margin-top: 4px;
+      margin-top: 6px;
     }
     footer {
       margin-top: 40px;
       font-size: 11px;
-      color: #6f6f7a;
-      line-height: 1.6;
+      color: #82828f;
+      line-height: 1.65;
     }
     code {
-      color: #bdbdc8;
-      background: #1d1d22;
+      color: #c8c8d4;
+      background: rgba(29, 29, 34, 0.85);
       padding: 1px 5px;
       border-radius: 4px;
     }
   </style>
 </head>
 <body>
+<canvas id="pond" aria-hidden="true"></canvas>
 <main>
   <header>
     <div>
@@ -154,13 +169,21 @@
 </main>
 
 <script>
+// --- Gallery renderer ---
 const FALLBACK = {
-  active: "SolarSystem.html",
-  version: "1",
   wallpapers: [
-    { file: "SolarSystem.html", title: "ASCII Solar System", description: "Live monochrome ASCII solar system." },
-    { file: "Water.html", title: "ASCII Pond", description: "2D wave-simulation ASCII water surface." },
-    { file: "Anime.html", title: "ASCII Chibi Teto", description: "Colored dynamic ASCII chibi character." },
+    {
+      file: "SolarSystem.html",
+      title: "ASCII Solar System",
+      version: "1",
+      description: "Live 3D-rotating monochrome ASCII solar system with twinkling stars, orbiting moon, Saturn rings, asteroid belt, and hover telemetry.",
+    },
+    {
+      file: "Anime.html",
+      title: "ASCII Chibi Teto",
+      version: "4",
+      description: "Colored dynamic ASCII chibi character whose head, twin drills, and eyes follow your cursor with natural blinking and spring bounce.",
+    },
   ],
 };
 
@@ -177,14 +200,15 @@ function copyText(text, btn, label) {
 }
 
 function render(cfg) {
+  const list = Array.isArray(cfg.wallpapers) ? cfg.wallpapers : FALLBACK.wallpapers;
   const meta = document.getElementById("meta");
-  meta.textContent = `Interactive HTML / ASCII wallpapers · ${cfg.wallpapers.length} total`;
+  meta.textContent = `Interactive HTML / ASCII wallpapers · ${list.length} total`;
 
   const grid = document.getElementById("grid");
   grid.innerHTML = "";
 
-  for (const w of cfg.wallpapers) {
-    const wVer = String(w.version ?? cfg.version ?? "1");
+  for (const w of list) {
+    const wVer = String(w.version ?? "1");
     const card = document.createElement("article");
     card.className = "card";
 
@@ -235,6 +259,245 @@ if (location.protocol === "file:") {
     .then(render)
     .catch(() => render(FALLBACK));
 }
+
+// --- Monochrome/zinc ASCII pond interactive background (0% CPU when idle) ---
+(() => {
+  const POND = {
+    cellSize: 22,
+    fontSize: 14,
+    fpsCap: 30,
+    idleMs: 2000,
+    wakeSpeed: 7.0,
+    sleepSpeed: 1.5,
+    activeDamping: 0.972,
+    sleepDamping: 0.90,
+    wakeStrength: 0.34,
+    dropStrength: 1.6,
+    edgeFadeCells: 3,
+    glyphs: [" ", ".", "·", "-", "~", "=", "≈", "+", "*"],
+    // Muted zinc-slate palette matched to #121214 page background
+    deepColor: [20, 20, 24],
+    calmColor: [44, 44, 52],
+    rippleColor: [110, 114, 128],
+    glintColor: [192, 196, 208],
+  };
+
+  const canvas = document.getElementById("pond");
+  const ctx = canvas.getContext("2d");
+
+  let cols = 0, rows = 0, offsetX = 0, offsetY = 0;
+  let curr, prev, base;
+
+  const mouse = { x: 0, y: 0, px: 0, py: 0, inside: false, lastMove: -Infinity, moved: false };
+  let influence = 0;
+  let rafId = null;
+  let lastFrameTime = 0;
+
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = innerWidth, h = innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = `${POND.fontSize}px Consolas, "Courier New", monospace`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    cols = Math.max(4, Math.floor(w / POND.cellSize));
+    rows = Math.max(4, Math.floor(h / POND.cellSize));
+    offsetX = (w - cols * POND.cellSize) * 0.5 + POND.cellSize * 0.5;
+    offsetY = (h - rows * POND.cellSize) * 0.5 + POND.cellSize * 0.5;
+
+    const total = cols * rows;
+    curr = new Float32Array(total);
+    prev = new Float32Array(total);
+    base = new Float32Array(total);
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const nx = x / cols - 0.5;
+        const band = Math.exp(-nx * nx * 6.0);
+        const shimmer = 0.5 + 0.5 * Math.sin(y * 0.6 + Math.sin(x * 0.22) * 1.4);
+        const edge = 0.5 + 0.5 * Math.sin(x * 0.19 - y * 0.31);
+        base[y * cols + x] = 0.08 + band * shimmer * 0.14 + edge * 0.04;
+      }
+    }
+    draw();
+  }
+
+  function screenToGrid(sx, sy) {
+    return { gx: (sx - offsetX) / POND.cellSize, gy: (sy - offsetY) / POND.cellSize };
+  }
+
+  function disturbAt(gx, gy, strength, radius) {
+    const minX = Math.max(1, Math.floor(gx - radius));
+    const maxX = Math.min(cols - 2, Math.ceil(gx + radius));
+    const minY = Math.max(1, Math.floor(gy - radius));
+    const maxY = Math.min(rows - 2, Math.ceil(gy + radius));
+    const r2 = radius * radius;
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - gx, dy = y - gy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= r2) {
+          const f = Math.cos((Math.sqrt(d2) / radius) * Math.PI * 0.5);
+          const i = y * cols + x;
+          curr[i] = clamp(curr[i] - strength * f * f, -2.5, 2.5);
+        }
+      }
+    }
+  }
+
+  function drawWakeSegment() {
+    const a = screenToGrid(mouse.px, mouse.py);
+    const b = screenToGrid(mouse.x, mouse.y);
+    const dist = Math.hypot(b.gx - a.gx, b.gy - a.gy);
+    const speedScale = clamp(dist * 0.3, 0.25, 1.3);
+    const steps = Math.max(1, Math.ceil(dist * 1.2));
+    const strength = POND.wakeStrength * speedScale * Math.max(0.25, influence);
+
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      disturbAt(lerp(a.gx, b.gx, t), lerp(a.gy, b.gy, t), strength / Math.sqrt(steps), 1.6);
+    }
+    mouse.px = mouse.x;
+    mouse.py = mouse.y;
+    mouse.moved = false;
+  }
+
+  function stepWave(damping) {
+    let maxEnergy = 0;
+    const edge = POND.edgeFadeCells;
+    for (let y = 1; y < rows - 1; y++) {
+      const rowOff = y * cols;
+      const ey = Math.min(y, rows - 1 - y);
+      for (let x = 1; x < cols - 1; x++) {
+        const i = rowOff + x;
+        let val = ((curr[i - 1] + curr[i + 1] + curr[i - cols] + curr[i + cols]) * 0.5 - prev[i]) * damping;
+        const ed = Math.min(Math.min(x, cols - 1 - x), ey);
+        if (ed < edge) val *= 0.85 + 0.15 * (ed / edge);
+        val = clamp(val, -2.5, 2.5);
+        prev[i] = val;
+        const av = val < 0 ? -val : val;
+        if (av > maxEnergy) maxEnergy = av;
+      }
+    }
+    const tmp = prev; prev = curr; curr = tmp;
+    return maxEnergy;
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    const [dr, dg, db] = POND.deepColor;
+    const [cr, cg, cb] = POND.calmColor;
+    const [rr, rg, rb] = POND.rippleColor;
+    const [gr, gg, gb] = POND.glintColor;
+    const glyphs = POND.glyphs;
+    const maxIdx = glyphs.length - 1;
+
+    for (let y = 0; y < rows; y++) {
+      const py = offsetY + y * POND.cellSize;
+      const rowOff = y * cols;
+      for (let x = 0; x < cols; x++) {
+        const i = rowOff + x;
+        const px = offsetX + x * POND.cellSize;
+        const h = curr[i];
+        let light = 0;
+        if (x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
+          light = (curr[i - 1] - curr[i + 1] + curr[i - cols] - curr[i + cols]) * 0.65;
+        }
+        const crest = h > 0 ? h : 0;
+        const trough = h < 0 ? -h : 0;
+        const energy = clamp(Math.abs(h) * 1.15 + Math.abs(light) * 0.9, 0, 1);
+        const v = clamp(base[i] + light * 0.9 + crest * 0.4 - trough * 0.28, 0, 1);
+        const glyph = glyphs[Math.round(v * maxIdx)];
+        if (glyph === " ") continue;
+
+        let r, g, b;
+        if (trough > crest && light < 0) {
+          const s = clamp(trough * 0.9 + -light * 0.6, 0, 1);
+          r = lerp(cr, dr, s); g = lerp(cg, dg, s); b = lerp(cb, db, s);
+        } else if (v > 0.68) {
+          const s = clamp((v - 0.68) / 0.32, 0, 1);
+          r = lerp(rr, gr, s); g = lerp(rg, gg, s); b = lerp(rb, gb, s);
+        } else {
+          const s = clamp(energy * 0.85 + Math.max(0, light) * 0.65, 0, 1);
+          r = lerp(cr, rr, s); g = lerp(cg, rg, s); b = lerp(cb, rb, s);
+        }
+        ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
+        ctx.fillText(glyph, px, py);
+      }
+    }
+  }
+
+  function tick(now) {
+    rafId = null;
+    if (now - lastFrameTime < 1000 / POND.fpsCap) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
+    const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameTime) * 0.001));
+    lastFrameTime = now;
+
+    const active = mouse.inside && (now - mouse.lastMove < POND.idleMs);
+    const rate = active ? POND.wakeSpeed : POND.sleepSpeed;
+    influence += ((active ? 1 : 0) - influence) * (1 - Math.exp(-rate * dt));
+
+    if (mouse.moved && active) drawWakeSegment();
+    const maxEnergy = stepWave(lerp(POND.sleepDamping, POND.activeDamping, influence));
+    draw();
+
+    if (active || influence > 0.003 || maxEnergy > 0.004) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      influence = 0;
+      curr.fill(0);
+      prev.fill(0);
+      draw();
+    }
+  }
+
+  function wake() {
+    if (rafId === null) {
+      lastFrameTime = performance.now();
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  document.addEventListener("mousemove", e => {
+    if (!mouse.inside || influence < 0.04) {
+      mouse.px = e.clientX;
+      mouse.py = e.clientY;
+    }
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.inside = true;
+    mouse.moved = true;
+    mouse.lastMove = performance.now();
+    wake();
+  });
+
+  document.addEventListener("mousedown", e => {
+    if (e.target.closest("a, button")) return;
+    const { gx, gy } = screenToGrid(e.clientX, e.clientY);
+    disturbAt(gx, gy, POND.dropStrength, 2.2);
+    mouse.inside = true;
+    mouse.lastMove = performance.now();
+    wake();
+  });
+
+  document.addEventListener("mouseleave", () => {
+    mouse.inside = false;
+    wake();
+  });
+
+  window.addEventListener("resize", resize);
+  resize();
+})();
 </script>
 </body>
 </html>

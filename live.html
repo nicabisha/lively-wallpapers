@@ -30,8 +30,8 @@
 <iframe id="stage" title="Active wallpaper"></iframe>
 <script>
 // Query options:
-//   ?w=Water.html   -> pin a specific wallpaper (still auto-reloads when config.json version bumps)
-//   ?poll=3         -> poll interval in seconds (great for local live editing)
+//   ?w=SolarSystem.html -> pin a specific wallpaper (auto-reloads when its version bumps)
+//   ?poll=3             -> poll interval in seconds (great for local live editing)
 const params = new URLSearchParams(location.search);
 const pinnedFile = params.get("w");
 const pollOverride = parseFloat(params.get("poll"));

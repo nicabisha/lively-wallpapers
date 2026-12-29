@@ -9,12 +9,6 @@
       "description": "Live 3D-rotating monochrome ASCII solar system with twinkling stars, orbiting moon, Saturn rings, asteroid belt, and hover telemetry."
     },
     {
-      "file": "Water.html",
-      "title": "ASCII Pond",
-      "version": "1",
-      "description": "2D wave-simulation ASCII water surface with moonlit reflections, smooth cursor wakes, click ripples, and zero-CPU idle sleep."
-    },
-    {
       "file": "Anime.html",
       "title": "ASCII Chibi Teto",
       "version": "4",
