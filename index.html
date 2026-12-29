@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Wallpapers</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: #121214;
+      color: #e4e4e7;
+      font-family: Consolas, "Courier New", monospace;
+    }
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 48px 24px 64px;
+    }
+    header {
+      margin-bottom: 36px;
+      border-bottom: 1px solid #26262b;
+      padding-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .sub {
+      color: #8c8c96;
+      font-size: 12px;
+    }
+    .header-links {
+      display: flex;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .btn {
+      display: inline-block;
+      color: #e4e4e7;
+      text-decoration: none;
+      border: 1px solid #32323a;
+      background: #19191d;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .btn:hover {
+      border-color: #6b6b78;
+      background: #222228;
+    }
+    .btn-primary {
+      border-color: #4f7a72;
+      color: #b7f5e8;
+    }
+    .btn-primary:hover {
+      border-color: #7df9c0;
+      background: #182723;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: #17171b;
+      border: 1px solid #26262b;
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.15s;
+    }
+    .card:hover {
+      border-color: #45454f;
+    }
+    .card.is-active {
+      border-color: #4f7a72;
+    }
+    .preview-wrap {
+      position: relative;
+      height: 170px;
+      background: #0d0d10;
+      overflow: hidden;
+      border-bottom: 1px solid #26262b;
+    }
+    .preview-wrap iframe {
+      width: 200%;
+      height: 200%;
+      border: 0;
+      transform: scale(0.5);
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+    .badge {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border-radius: 4px;
+      background: rgba(20, 38, 33, 0.9);
+      border: 1px solid #4f7a72;
+      color: #9bf2de;
+    }
+    .body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+    .title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .desc {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #9b9ba6;
+      flex: 1;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+    footer {
+      margin-top: 40px;
+      font-size: 11px;
+      color: #6f6f7a;
+      line-height: 1.6;
+    }
+    code {
+      color: #bdbdc8;
+      background: #1d1d22;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Lively Wallpapers</h1>
+      <div class="sub" id="meta">Interactive HTML / ASCII desktop wallpapers</div>
+    </div>
+    <div class="header-links">
+      <a class="btn btn-primary" href="live.html">Open Live Loader</a>
+      <button class="btn" id="copyLive">Copy Live URL</button>
+    </div>
+  </header>
+
+  <section class="grid" id="grid"></section>
+
+  <footer>
+    To auto-update in Lively Wallpaper, add <code>live.html</code> as a URL wallpaper.
+    Change <code>active</code> or bump <code>version</code> in <code>config.json</code> and push—connected wallpapers reload automatically.
+    Append <code>?w=Water.html</code> to pin a specific wallpaper, or <code>?poll=3</code> while editing locally.
+  </footer>
+</main>
+
+<script>
+const FALLBACK = {
+  active: "SolarSystem.html",
+  version: "1",
+  wallpapers: [
+    { file: "SolarSystem.html", title: "ASCII Solar System", description: "Live monochrome ASCII solar system." },
+    { file: "Water.html", title: "ASCII Pond", description: "2D wave-simulation ASCII water surface." },
+    { file: "Anime.html", title: "ASCII Chibi Teto", description: "Colored dynamic ASCII chibi character." },
+  ],
+};
+
+function makeUrl(path) {
+  return new URL(path, location.href).href;
+}
+
+function copyText(text, btn, label) {
+  navigator.clipboard?.writeText(text).then(() => {
+    const prev = btn.textContent;
+    btn.textContent = "Copied!";
+    setTimeout(() => { btn.textContent = label || prev; }, 1200);
+  });
+}
+
+function render(cfg) {
+  const meta = document.getElementById("meta");
+  meta.textContent = `Interactive HTML / ASCII wallpapers · v${cfg.version} · active: ${cfg.active}`;
+
+  const grid = document.getElementById("grid");
+  grid.innerHTML = "";
+
+  for (const w of cfg.wallpapers) {
+    const isActive = w.file === cfg.active;
+    const card = document.createElement("article");
+    card.className = "card" + (isActive ? " is-active" : "");
+
+    const wrap = document.createElement("div");
+    wrap.className = "preview-wrap";
+    const frame = document.createElement("iframe");
+    frame.src = `${w.file}?v=${encodeURIComponent(cfg.version)}`;
+    frame.loading = "lazy";
+    frame.title = w.title;
+    wrap.appendChild(frame);
+
+    if (isActive) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "Active";
+      wrap.appendChild(badge);
+    }
+
+    const body = document.createElement("div");
+    body.className = "body";
+
+    const h = document.createElement("h2");
+    h.className = "title";
+    h.textContent = w.title;
+
+    const p = document.createElement("p");
+    p.className = "desc";
+    p.textContent = w.description;
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    const openBtn = document.createElement("a");
+    openBtn.className = "btn";
+    openBtn.href = w.file;
+    openBtn.textContent = "Open";
+
+    const liveBtn = document.createElement("a");
+    liveBtn.className = "btn";
+    liveBtn.href = `live.html?w=${encodeURIComponent(w.file)}`;
+    liveBtn.textContent = "Pinned Live";
+
+    const copyBtn = document.createElement("button");
+    copyBtn.className = "btn";
+    copyBtn.textContent = "Copy URL";
+    copyBtn.addEventListener("click", () => copyText(makeUrl(`live.html?w=${encodeURIComponent(w.file)}`), copyBtn, "Copy URL"));
+
+    actions.append(openBtn, liveBtn, copyBtn);
+    body.append(h, p, actions);
+    card.append(wrap, body);
+    grid.appendChild(card);
+  }
+}
+
+document.getElementById("copyLive").addEventListener("click", e => {
+  copyText(makeUrl("live.html"), e.currentTarget, "Copy Live URL");
+});
+
+if (location.protocol === "file:") {
+  render(FALLBACK);
+} else {
+  fetch(`config.json?t=${Date.now()}`, { cache: "no-store" })
+    .then(r => r.ok ? r.json() : FALLBACK)
+    .then(render)
+    .catch(() => render(FALLBACK));
+}
+</script>
+</body>
+</html>

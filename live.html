@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Wallpaper Loader</title>
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #141414;
+    }
+    iframe {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+    iframe.ready {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+<iframe id="stage" title="Active wallpaper"></iframe>
+<script>
+// Query options:
+//   ?w=Water.html   -> pin a specific wallpaper (still auto-reloads when config.json version bumps)
+//   ?poll=3         -> poll interval in seconds (great for local live editing)
+const params = new URLSearchParams(location.search);
+const pinnedFile = params.get("w");
+const pollOverride = parseFloat(params.get("poll"));
+
+const stage = document.getElementById("stage");
+let currentKey = "";
+let pollTimer = null;
+
+function loadWallpaper(file, version) {
+  const nextKey = `${file}::${version}`;
+  if (nextKey === currentKey) return;
+  currentKey = nextKey;
+
+  stage.classList.remove("ready");
+  stage.onload = () => stage.classList.add("ready");
+  stage.src = `${file}?v=${encodeURIComponent(version)}`;
+}
+
+// Forward cursor events if a host dispatches them to the outer loader window
+for (const type of ["mousemove", "mouseleave", "mousedown", "mouseup"]) {
+  document.addEventListener(type, e => {
+    try {
+      const innerDoc = stage.contentWindow?.document;
+      if (!innerDoc) return;
+      innerDoc.dispatchEvent(new MouseEvent(type, {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        button: e.button,
+        buttons: e.buttons,
+        bubbles: true,
+        cancelable: true,
+      }));
+    } catch (_) {
+      // ignore cross-origin or mid-load frames
+    }
+  });
+}
+
+async function syncConfig() {
+  let delaySec = Number.isFinite(pollOverride) && pollOverride >= 1 ? pollOverride : 120;
+
+  try {
+    const res = await fetch(`config.json?t=${Date.now()}`, { cache: "no-store" });
+    if (res.ok) {
+      const cfg = await res.json();
+      const file = pinnedFile || cfg.active || "SolarSystem.html";
+      const version = String(cfg.version ?? "1");
+      loadWallpaper(file, version);
+
+      if (!Number.isFinite(pollOverride) && Number.isFinite(cfg.pollSeconds) && cfg.pollSeconds >= 5) {
+        delaySec = cfg.pollSeconds;
+      }
+    }
+  } catch (_) {
+    // Offline fallback: load something cleanly on first boot, otherwise keep current frame
+    if (!currentKey) {
+      loadWallpaper(pinnedFile || "SolarSystem.html", "local");
+    }
+  }
+
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(syncConfig, delaySec * 1000);
+}
+
+if (location.protocol === "file:") {
+  loadWallpaper(pinnedFile || "SolarSystem.html", "local");
+} else {
+  syncConfig();
+}
+</script>
+</body>
+</html>

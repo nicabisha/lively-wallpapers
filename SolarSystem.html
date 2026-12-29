@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ASCII Solar System Wallpaper</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #161616;
+      font-family: Consolas, "Courier New", monospace;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// --- Tweak these to customize ---
+const CONFIG = {
+  bgColor: "#161616",
+  fpsCap: 24,                 // crisp & ultra-low CPU for Lively Wallpaper
+  starCount: 210,
+  asteroidCount: 95,
+  shootingStarChance: 0.0020, // subtle occasional meteor per frame
+  ramp: " .:-=+*#%@",         // airy sparse -> dense ASCII characters
+  shadeLevels: 10,            // quantized greyscale buckets in glyph atlas
+  parallaxStrength: 1.0,      // 0 = locked, 1 = subtle depth parallax
+  showTelemetryOnHover: true, // shows extra planet info when hovered
+};
+
+const PLANETS = [
+  {
+    id: "sol", name: "SOL", sub: "G2V STAR",
+    xFrac: -0.068, labelXFrac: 0.032, rFrac: 0.118, rotSpeed: 0.055,
+    info: "0.00 AU · 1,392,700 KM · G2V",
+  },
+  {
+    id: "mercury", name: "MERCURY", sub: "SOL I",
+    xFrac: 0.105, rFrac: 0.0135, rotSpeed: 0.09,
+    info: "0.39 AU · 4,879 KM · 88d",
+  },
+  {
+    id: "venus", name: "VENUS", sub: "SOL II",
+    xFrac: 0.174, rFrac: 0.022, rotSpeed: -0.045,
+    info: "0.72 AU · 12,104 KM · 225d",
+  },
+  {
+    id: "terra", name: "TERRA", sub: "SOL III",
+    xFrac: 0.258, rFrac: 0.024, rotSpeed: 0.18,
+    info: "1.00 AU · 12,742 KM · 365d",
+  },
+  {
+    id: "mars", name: "MARS", sub: "SOL IV",
+    xFrac: 0.342, rFrac: 0.0175, rotSpeed: 0.16,
+    info: "1.52 AU · 6,779 KM · 687d",
+  },
+  {
+    id: "jupiter", name: "JUPITER", sub: "SOL V",
+    xFrac: 0.482, rFrac: 0.054, rotSpeed: 0.26,
+    info: "5.20 AU · 139,820 KM · 11.9y",
+  },
+  {
+    id: "saturn", name: "SATURN", sub: "SOL VI",
+    xFrac: 0.680, rFrac: 0.038, rotSpeed: 0.22,
+    info: "9.58 AU · 116,460 KM · 29.5y",
+    hasRings: true,
+  },
+  {
+    id: "ouranos", name: "OURANOS", sub: "SOL VII",
+    xFrac: 0.840, rFrac: 0.028, rotSpeed: -0.14,
+    info: "19.2 AU · 50,724 KM · 84y",
+  },
+  {
+    id: "neptune", name: "NEPTUNE", sub: "SOL VIII",
+    xFrac: 0.942, rFrac: 0.0265, rotSpeed: 0.17,
+    info: "30.1 AU · 49,244 KM · 165y",
+  },
+];
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d", { alpha: false });
+
+// Offscreen pre-rendered monochrome ASCII glyph atlas for ultra-fast rendering
+const atlas = document.createElement("canvas");
+const actx = atlas.getContext("2d");
+
+let W = 0, H = 0, dpr = 1;
+let cw = 5, ch = 7, tileW = 5, tileH = 7;
+let unit = 0, baseOffsetX = 0, baseOffsetY = 0;
+let sunCX = 0, centerY = 0;
+
+let stars = [];
+let asteroids = [];
+let shoot = null;
+
+const mouse = { x: 0, y: 0, tx: 0, ty: 0, px: -999, py: -999, inside: false, lastMove: -Infinity };
+const hoverFade = new Float32Array(PLANETS.length);
+let activeParallax = 0;
+let lastTime = 0;
+let simTime = 0;
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+// Fast deterministic 3D value noise (zero allocations, silky smooth rotation)
+function hash3(x, y, z) {
+  let n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function noise3(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  const fx = x - ix, fy = y - iy, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const uz = fz * fz * (3 - 2 * fz);
+
+  const n000 = hash3(ix, iy, iz);
+  const n100 = hash3(ix + 1, iy, iz);
+  const n010 = hash3(ix, iy + 1, iz);
+  const n110 = hash3(ix + 1, iy + 1, iz);
+  const n001 = hash3(ix, iy, iz + 1);
+  const n101 = hash3(ix + 1, iy, iz + 1);
+  const n011 = hash3(ix, iy + 1, iz + 1);
+  const n111 = hash3(ix + 1, iy + 1, iz + 1);
+
+  const nx00 = n000 + (n100 - n000) * ux;
+  const nx10 = n010 + (n110 - n010) * ux;
+  const nx01 = n001 + (n101 - n001) * ux;
+  const nx11 = n011 + (n111 - n011) * ux;
+
+  const nxy0 = nx00 + (nx10 - nx00) * uy;
+  const nxy1 = nx01 + (nx11 - nx01) * uy;
+
+  return nxy0 + (nxy1 - nxy0) * uz;
+}
+
+function fbm3(x, y, z, octaves = 3) {
+  let val = 0, amp = 0.5, freq = 1;
+  for (let i = 0; i < octaves; i++) {
+    val += amp * noise3(x * freq, y * freq, z * freq);
+    freq *= 2.05;
+    amp *= 0.5;
+  }
+  return val;
+}
+
+// Build crisp pre-rendered ASCII glyph sprite sheet
+function buildAtlas() {
+  const chars = CONFIG.ramp;
+  const levels = CONFIG.shadeLevels;
+  tileW = Math.max(4, Math.round(cw * dpr));
+  tileH = Math.max(6, Math.round(ch * dpr));
+  // Keep logical cell size locked to exact physical tile size for 125%/150% DPI scaling
+  cw = tileW / dpr;
+  ch = tileH / dpr;
+
+  atlas.width = chars.length * tileW;
+  atlas.height = levels * tileH;
+  actx.clearRect(0, 0, atlas.width, atlas.height);
+  actx.font = `${Math.round(tileH * 0.90)}px Consolas, "Courier New", monospace`;
+  actx.textAlign = "center";
+  actx.textBaseline = "middle";
+
+  for (let s = 0; s < levels; s++) {
+    const t = s / (levels - 1);
+    const v = Math.round(42 + t * 186); // airy silver-grey -> crisp off-white
+    actx.fillStyle = `rgb(${v},${v},${v})`;
+    const cy = s * tileH + tileH * 0.54;
+    for (let c = 1; c < chars.length; c++) {
+      actx.fillText(chars[c], c * tileW + tileW * 0.5, cy);
+    }
+  }
+}
+
+function blitGlyph(col, row, brightness) {
+  if (brightness <= 0.06) return;
+  const b = brightness > 1 ? 1 : brightness;
+  const cIdx = Math.round(b * (CONFIG.ramp.length - 1));
+  if (cIdx <= 0) return;
+  const sIdx = Math.min(CONFIG.shadeLevels - 1, Math.floor(b * CONFIG.shadeLevels));
+  ctx.drawImage(
+    atlas,
+    cIdx * tileW, sIdx * tileH, tileW, tileH,
+    col * tileW, row * tileH, tileW, tileH
+  );
+}
+
+function initScene() {
+  stars = [];
+  for (let i = 0; i < CONFIG.starCount; i++) {
+    const depth = Math.random();
+    stars.push({
+      x: Math.random(),
+      y: Math.random(),
+      depth,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.4 + Math.random() * 1.4,
+      base: 0.14 + Math.pow(Math.random(), 2.2) * 0.68,
+      glyph: Math.random() > 0.88 ? 6 : Math.random() > 0.55 ? 2 : 1, // tiny . / : / + stars
+    });
+  }
+
+  // Asteroid belt along the subtle curved vertical band between Mars and Jupiter
+  asteroids = [];
+  for (let i = 0; i < CONFIG.asteroidCount; i++) {
+    const angle = (Math.random() - 0.5) * 1.45;
+    asteroids.push({
+      angle,
+      speed: 0.015 + Math.random() * 0.02,
+      rOffset: (Math.random() - 0.5) * 0.042,
+      b: 0.12 + Math.random() * 0.28,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth;
+  H = innerHeight;
+  canvas.width = Math.floor(W * dpr);
+  canvas.height = Math.floor(H * dpr);
+  canvas.style.width = W + "px";
+  canvas.style.height = H + "px";
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  // Airier ASCII spacing (~1920x1080 -> cw=7, ch=10)
+  const scale = clamp(W / 1600, 0.72, 1.35);
+  cw = Math.max(5, Math.round(6.2 * scale));
+  ch = Math.max(7, Math.round(8.6 * scale));
+
+  // Keep spheres circular & nicely framed on every monitor aspect ratio
+  unit = Math.min(W, H * 1.82);
+  baseOffsetX = (W - unit) * 0.5;
+  baseOffsetY = 0;
+  centerY = H * 0.435;
+  sunCX = baseOffsetX + PLANETS[0].xFrac * unit;
+
+  buildAtlas();
+}
+
+// Compute surface brightness (0..1) for a planet point in local rotated sphere coords
+function samplePlanetSurface(id, rx, ry, rz, ny, t) {
+  switch (id) {
+    case "sol": {
+      const n1 = fbm3(rx * 3.8 + t * 0.22, ry * 3.8, rz * 3.8 + t * 0.12, 3);
+      const n2 = noise3(rx * 11.0 - t * 0.35, ry * 11.0, rz * 11.0);
+      return clamp(0.45 + n1 * 0.58 + (n2 - 0.5) * 0.22, 0.15, 1.0);
+    }
+    case "mercury": {
+      const n = fbm3(rx * 5.2, ry * 5.2, rz * 5.2, 3);
+      const craters = Math.sin(rx * 14 + n * 4) * Math.sin(ry * 13 - n * 3);
+      return clamp(0.42 + n * 0.45 + craters * 0.12, 0.15, 0.98);
+    }
+    case "venus": {
+      const swirl = fbm3(rx * 2.8, ry * 5.8, rz * 2.8, 3);
+      const bands = 0.5 + 0.5 * Math.sin(ny * 9.5 + swirl * 4.5);
+      return clamp(0.48 + bands * 0.4 + swirl * 0.18, 0.25, 1.0);
+    }
+    case "terra": {
+      // Rotating continents + polar caps + wispy clouds!
+      const cont = fbm3(rx * 2.9 + 1.4, ry * 2.7 - 0.5, rz * 2.9 + 2.1, 3);
+      const clouds = fbm3(rx * 4.2 - t * 0.16, ry * 5.0, rz * 4.2 + t * 0.1, 2);
+      const polar = Math.abs(ny) > 0.80 ? 0.55 : 0;
+      const land = cont > 0.51 ? 0.86 : cont > 0.47 ? 0.52 : 0.18;
+      const cloudBoost = clouds > 0.63 ? (clouds - 0.63) * 1.9 : 0;
+      return clamp(land + polar + cloudBoost, 0.14, 1.0);
+    }
+    case "mars": {
+      const albedo = fbm3(rx * 3.4 - 0.7, ry * 3.4, rz * 3.4 + 1.2, 3);
+      const dust = albedo > 0.49 ? 0.72 : 0.34;
+      const polar = Math.abs(ny) > 0.87 ? 0.35 : 0;
+      return clamp(dust + polar + (albedo - 0.5) * 0.25, 0.18, 0.95);
+    }
+    case "jupiter": {
+      const turb = fbm3(rx * 3.2, ry * 7.5, rz * 3.2, 3);
+      const bands = 0.5 + 0.5 * Math.sin(ny * 19.0 + turb * 2.8);
+      const fine = 0.5 + 0.5 * Math.sin(ny * 39.0 - turb * 1.5);
+      // Iconic Great Red Spot drifting slowly across southern band
+      const spotAng = Math.atan2(rz, rx) - 0.6;
+      const sWrap = Math.atan2(Math.sin(spotAng), Math.cos(spotAng));
+      const spotDist = Math.hypot(sWrap * 2.3, (ny - 0.30) * 8.5);
+      const spot = spotDist < 1.0 ? (1 - spotDist) * 0.48 : 0;
+      return clamp(0.28 + bands * 0.55 + fine * 0.12 + spot, 0.16, 1.0);
+    }
+    case "saturn": {
+      const turb = fbm3(rx * 2.4, ry * 6.0, rz * 2.4, 2);
+      const bands = 0.5 + 0.5 * Math.sin(ny * 15.0 + turb * 1.6);
+      return clamp(0.38 + bands * 0.44 + turb * 0.12, 0.22, 0.96);
+    }
+    case "ouranos": {
+      const haze = fbm3(rx * 2.6, ry * 4.5, rz * 2.6, 2);
+      const band = 0.5 + 0.5 * Math.sin(ny * 5.0 + haze * 0.8);
+      return clamp(0.55 + band * 0.26 + haze * 0.12, 0.32, 0.96);
+    }
+    case "neptune": {
+      const turb = fbm3(rx * 3.5, ry * 6.5, rz * 3.5, 2);
+      const bands = 0.5 + 0.5 * Math.sin(ny * 13.0 + turb * 2.2);
+      return clamp(0.34 + bands * 0.48 + turb * 0.12, 0.20, 0.98);
+    }
+    default:
+      return 0.7;
+  }
+}
+
+function drawOrbitArcs(pxShift, pyShift) {
+  const sX = sunCX + pxShift * 0.2;
+  const sY = centerY + pyShift * 0.2;
+
+  for (let i = 1; i < PLANETS.length; i++) {
+    const p = PLANETS[i];
+    const pX = baseOffsetX + p.xFrac * unit + pxShift * (0.35 + i * 0.03);
+    const orbitR = Math.hypot(pX - sX, centerY - sY);
+    if (orbitR < 40) continue;
+
+    // Only draw the visible arc spanning top to bottom of the screen
+    const maxA = Math.min(1.38, Math.asin(clamp((H * 0.58) / orbitR, 0, 1)) + 0.05);
+    const aStep = Math.max(0.008, (ch * 2.3) / orbitR);
+
+    for (let a = -maxA; a <= maxA; a += aStep) {
+      const gx = sX + Math.cos(a) * orbitR;
+      const gy = sY + Math.sin(a) * orbitR;
+      if (gx < 0 || gx >= W || gy < 0 || gy >= H) continue;
+      const col = Math.floor(gx / cw);
+      const row = Math.floor(gy / ch);
+      // Skip close behind planet label area
+      if (gy > H * 0.575 && gy < H * 0.655 && Math.abs(gx - pX) < 38) continue;
+      // Fade nicely near vertical screen edges
+      const edgeFade = 1 - Math.pow(Math.abs(gy - centerY) / (H * 0.55), 2.2);
+      const b = clamp(0.08 + edgeFade * 0.10 + hoverFade[i] * 0.16, 0.05, 0.36);
+      blitGlyph(col, row, b);
+    }
+  }
+}
+
+function drawStars(t, pxShift, pyShift) {
+  for (let i = 0; i < stars.length; i++) {
+    const s = stars[i];
+    const sx = ((s.x * W - pxShift * (0.25 + s.depth * 0.9)) % W + W) % W;
+    const sy = ((s.y * H - pyShift * (0.2 + s.depth * 0.7)) % H + H) % H;
+    const twinkle = 0.72 + 0.28 * Math.sin(t * s.speed + s.phase);
+    const b = clamp(s.base * twinkle, 0.05, 0.92);
+    const col = Math.floor(sx / cw);
+    const row = Math.floor(sy / ch);
+    const cIdx = Math.min(CONFIG.ramp.length - 1, Math.max(1, s.glyph));
+    const sIdx = Math.min(CONFIG.shadeLevels - 1, Math.floor(b * CONFIG.shadeLevels));
+    ctx.drawImage(
+      atlas,
+      cIdx * tileW, sIdx * tileH, tileW, tileH,
+      col * tileW, row * tileH, tileW, tileH
+    );
+  }
+}
+
+function drawAsteroids(t, pxShift, pyShift) {
+  const sX = sunCX + pxShift * 0.2;
+  const sY = centerY + pyShift * 0.2;
+  const beltR = (0.402 - PLANETS[0].xFrac) * unit;
+
+  for (let i = 0; i < asteroids.length; i++) {
+    const a = asteroids[i];
+    const ang = a.angle + Math.sin(t * a.speed + a.phase) * 0.12;
+    const rr = beltR + a.rOffset * unit;
+    const x = sX + Math.cos(ang) * rr + pxShift * 0.42;
+    const y = sY + Math.sin(ang) * rr + pyShift * 0.35;
+    if (x < 0 || x >= W || y < 0 || y >= H) continue;
+    const col = Math.floor(x / cw);
+    const row = Math.floor(y / ch);
+    const twinkle = 0.75 + 0.25 * Math.sin(t * 1.4 + a.phase);
+    blitGlyph(col, row, a.b * twinkle);
+  }
+}
+
+function drawSpherePlanet(p, pIdx, cx, cy, r, t, lx, ly, lz, hoverBoost) {
+  const colMin = Math.max(0, Math.floor((cx - r * 1.25) / cw));
+  const colMax = Math.min(Math.floor(W / cw) - 1, Math.ceil((cx + r * 1.25) / cw));
+  const rowMin = Math.max(0, Math.floor((cy - r * 1.25) / ch));
+  const rowMax = Math.min(Math.floor(H / ch) - 1, Math.ceil((cy + r * 1.25) / ch));
+
+  const rot = t * p.rotSpeed;
+  const cosR = Math.cos(rot);
+  const sinR = Math.sin(rot);
+  const isSun = p.id === "sol";
+
+  for (let row = rowMin; row <= rowMax; row++) {
+    const py = row * ch + ch * 0.5;
+    const ny = (py - cy) / r;
+    const ny2 = ny * ny;
+    if (ny2 > 1.55) continue;
+
+    for (let col = colMin; col <= colMax; col++) {
+      const px = col * cw + cw * 0.5;
+      const nx = (px - cx) / r;
+      const d2 = nx * nx + ny2;
+
+      if (d2 > 1.0) {
+        // Soft boiling corona glow strictly for Sol
+        if (isSun && d2 < 1.52) {
+          const d = Math.sqrt(d2);
+          const fall = Math.pow(clamp(1 - (d - 1) / 0.23, 0, 1), 2.1);
+          const flare = fbm3(nx * 4.5 + t * 0.35, ny * 4.5, t * 0.18, 2);
+          const g = fall * (0.18 + flare * 0.52);
+          blitGlyph(col, row, g);
+        }
+        continue;
+      }
+
+      const nz = Math.sqrt(1 - d2);
+      // Rotate local X/Z by planet spin angle
+      const rx = nx * cosR - nz * sinR;
+      const rz = nx * sinR + nz * cosR;
+
+      const albedo = samplePlanetSurface(p.id, rx, ny, rz, ny, t);
+
+      let b;
+      if (isSun) {
+        const limb = Math.pow(nz, 0.38);
+        b = albedo * (0.62 + limb * 0.45) + hoverBoost * 0.12;
+      } else {
+        // Left-lit directional sunlight from Sol!
+        const ndl = nx * lx + ny * ly + nz * lz;
+        const diff = clamp(ndl, 0, 1);
+        const rim = Math.pow(1 - nz, 3.0) * clamp(-nx * 0.65 + 0.35, 0, 1) * 0.16;
+        // Keep tiny ambient glow so shadow side still gently silhouettes
+        const ambient = 0.065 + hoverBoost * 0.09;
+        const lit = ambient + Math.pow(diff, 0.85) * 0.96 + rim;
+        b = albedo * lit + hoverBoost * 0.12 * diff;
+      }
+
+      blitGlyph(col, row, clamp(b, 0, 1));
+    }
+  }
+}
+
+function drawSaturnWithRings(p, cx, cy, r, t, lx, ly, lz, hoverBoost) {
+  const ringInner = r * 1.28;
+  const ringOuter = r * 2.18;
+  const roll = -0.29;      // gentle diagonal tilt matching the image!
+  const tiltY = 0.35;      // 3D foreshortening ratio
+  const cosRoll = Math.cos(roll);
+  const sinRoll = Math.sin(roll);
+
+  const extentX = ringOuter * 1.06;
+  const extentY = r * 1.15;
+  const colMin = Math.max(0, Math.floor((cx - extentX) / cw));
+  const colMax = Math.min(Math.floor(W / cw) - 1, Math.ceil((cx + extentX) / cw));
+  const rowMin = Math.max(0, Math.floor((cy - extentY) / ch));
+  const rowMax = Math.min(Math.floor(H / ch) - 1, Math.ceil((cy + extentY) / ch));
+
+  const rot = t * p.rotSpeed;
+  const cosR = Math.cos(rot);
+  const sinR = Math.sin(rot);
+
+  for (let row = rowMin; row <= rowMax; row++) {
+    const py = row * ch + ch * 0.5;
+    const dy = py - cy;
+
+    for (let col = colMin; col <= colMax; col++) {
+      const px = col * cw + cw * 0.5;
+      const dx = px - cx;
+
+      // Sphere check
+      const nx = dx / r;
+      const ny = dy / r;
+      const sd2 = nx * nx + ny * ny;
+      const hitSphere = sd2 <= 1.0;
+
+      // Ring plane check (un-rotate by roll, un-squash by tiltY)
+      const ux = dx * cosRoll - dy * sinRoll;
+      const uy = dx * sinRoll + dy * cosRoll;
+      const rzPlane = uy / tiltY; // > 0 is front half of ring passing in front of Saturn
+      const ringR = Math.hypot(ux, rzPlane);
+      const hitRing = ringR >= ringInner && ringR <= ringOuter;
+
+      if (!hitSphere && !hitRing) continue;
+
+      let b = 0;
+
+      // If ring is in FRONT of sphere, it occludes Saturn cleanly
+      if (hitRing && (!hitSphere || rzPlane > 0)) {
+        const rn = (ringR - ringInner) / (ringOuter - ringInner);
+        // Iconic Cassini Division gap around rn = 0.56..0.67
+        if (rn > 0.56 && rn < 0.66) {
+          if (!hitSphere) continue;
+        } else {
+          // Concentric ringlets + subtle rotating shimmer
+          const ang = Math.atan2(rzPlane, ux) + t * 0.12;
+          const ringlets = 0.58 + 0.42 * Math.sin(rn * 42.0);
+          const shimmer = 0.88 + 0.12 * Math.sin(ang * 5.0 + rn * 18.0);
+          const outerFade = rn > 0.90 ? (1 - rn) / 0.10 : rn < 0.08 ? rn / 0.08 : 1;
+          let shadow = 1.0;
+          // Planet casts a realistic soft shadow on the back-right ring!
+          if (rzPlane < 0 && ux > 0 && Math.abs(rzPlane) < r * 1.1) {
+            const distShade = Math.abs(rzPlane) / (r * 0.95);
+            if (distShade < 1) shadow = 0.22 + 0.78 * Math.pow(distShade, 1.5);
+          }
+          const lit = ux < 0 ? 1.0 : 0.86;
+          b = clamp((0.36 + ringlets * 0.46) * shimmer * outerFade * shadow * lit + hoverBoost * 0.12, 0, 1);
+          blitGlyph(col, row, b);
+          continue;
+        }
+      }
+
+      // Draw Saturn globe
+      if (hitSphere) {
+        const nz = Math.sqrt(1 - sd2);
+        const rx = nx * cosR - nz * sinR;
+        const rz = nx * sinR + nz * cosR;
+        const albedo = samplePlanetSurface("saturn", rx, ny, rz, ny, t);
+        const diff = clamp(nx * lx + ny * ly + nz * lz, 0, 1);
+        const ambient = 0.075 + hoverBoost * 0.09;
+        // Subtle ring shadow band across Saturn's face
+        const ringBandShadow = (uy > -r * 0.1 && uy < r * 0.06 && nz > 0) ? 0.72 : 1.0;
+        b = clamp(albedo * (ambient + Math.pow(diff, 0.85) * 0.94) * ringBandShadow + hoverBoost * 0.12 * diff, 0, 1);
+        blitGlyph(col, row, b);
+      }
+    }
+  }
+}
+
+function drawMoon(terraX, terraY, terraR, t, lx, ly, lz, frontPass) {
+  const orbitR = terraR * 1.62;
+  const ang = -0.88 + t * 0.42; // starts upper-right just like the reference image!
+  const mz = Math.sin(ang);
+  const isFront = mz > 0;
+  if (isFront !== frontPass) return;
+
+  const mx = terraX + Math.cos(ang) * orbitR;
+  const my = terraY - Math.cos(ang * 0.5) * terraR * 0.78 + Math.sin(ang) * terraR * 0.35;
+  const mr = Math.max(cw * 0.95, terraR * 0.225);
+
+  const colMin = Math.max(0, Math.floor((mx - mr) / cw));
+  const colMax = Math.min(Math.floor(W / cw) - 1, Math.ceil((mx + mr) / cw));
+  const rowMin = Math.max(0, Math.floor((my - mr) / ch));
+  const rowMax = Math.min(Math.floor(H / ch) - 1, Math.ceil((my + mr) / ch));
+
+  for (let row = rowMin; row <= rowMax; row++) {
+    const ny = (row * ch + ch * 0.5 - my) / mr;
+    for (let col = colMin; col <= colMax; col++) {
+      const nx = (col * cw + cw * 0.5 - mx) / mr;
+      const d2 = nx * nx + ny * ny;
+      if (d2 > 1) continue;
+      const nz = Math.sqrt(1 - d2);
+      const diff = clamp(nx * lx + ny * ly + nz * lz, 0, 1);
+      const n = noise3(nx * 3.5 + t * 0.1, ny * 3.5, nz * 3.5);
+      blitGlyph(col, row, clamp((0.12 + diff * 0.9) * (0.68 + n * 0.32), 0, 1));
+    }
+  }
+}
+
+function drawShootingStar(dt) {
+  if (!shoot && Math.random() < CONFIG.shootingStarChance) {
+    shoot = {
+      x: Math.random() * W * 0.7 + W * 0.15,
+      y: Math.random() * H * 0.35 + 10,
+      vx: (Math.random() > 0.5 ? 1 : -1) * (240 + Math.random() * 180),
+      vy: 90 + Math.random() * 80,
+      life: 0,
+      maxLife: 0.7 + Math.random() * 0.5,
+    };
+  }
+  if (!shoot) return;
+
+  shoot.life += dt;
+  shoot.x += shoot.vx * dt;
+  shoot.y += shoot.vy * dt;
+  if (shoot.life >= shoot.maxLife) {
+    shoot = null;
+    return;
+  }
+
+  const p = shoot.life / shoot.maxLife;
+  const fade = Math.sin(p * Math.PI);
+  const trailLen = 10;
+  for (let i = 0; i < trailLen; i++) {
+    const tx = shoot.x - (shoot.vx * 0.012) * i;
+    const ty = shoot.y - (shoot.vy * 0.012) * i;
+    const b = fade * (1 - i / trailLen) * 0.85;
+    blitGlyph(Math.floor(tx / cw), Math.floor(ty / ch), b);
+  }
+}
+
+function drawLabelsAndFooter(pxShift) {
+  const baseFont = clamp(Math.round(H * 0.0115), 10, 14);
+  const subFont = Math.max(8, baseFont - 2);
+  const labelY = Math.round(H * 0.615);
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (let i = 0; i < PLANETS.length; i++) {
+    const p = PLANETS[i];
+    const lx = baseOffsetX + (p.labelXFrac !== undefined ? p.labelXFrac : p.xFrac) * unit + pxShift * (0.35 + i * 0.03);
+    const hv = hoverFade[i];
+
+    // Tiny vertical tick mark directly above each planet name
+    ctx.strokeStyle = `rgba(210,210,210,${(0.32 + hv * 0.45).toFixed(2)})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(lx, labelY - baseFont * 1.45);
+    ctx.lineTo(lx, labelY - baseFont * 0.85);
+    ctx.stroke();
+
+    // Planet name
+    ctx.font = `${baseFont}px Consolas, "Courier New", monospace`;
+    ctx.fillStyle = `rgba(232,232,232,${(0.68 + hv * 0.32).toFixed(2)})`;
+    ctx.fillText(p.name, lx, labelY);
+
+    // Subtitle (G2V STAR / SOL I..VIII)
+    ctx.font = `${subFont}px Consolas, "Courier New", monospace`;
+    ctx.fillStyle = `rgba(175,175,175,${(0.42 + hv * 0.38).toFixed(2)})`;
+    ctx.fillText(p.sub, lx, labelY + baseFont * 1.15);
+
+    // Optional hover telemetry line
+    if (CONFIG.showTelemetryOnHover && hv > 0.04) {
+      ctx.font = `${Math.max(8, subFont - 1)}px Consolas, "Courier New", monospace`;
+      ctx.fillStyle = `rgba(220,220,220,${(hv * 0.72).toFixed(2)})`;
+      ctx.fillText(p.info, lx, labelY + baseFont * 2.25);
+    }
+  }
+
+  // Iconic minimalist bottom-center footer (lifted comfortably above Windows taskbar)
+  const footFont = clamp(Math.round(H * 0.0112), 9, 13);
+  const bottomPad = Math.max(76, Math.round(H * 0.095));
+  const footY = H - bottomPad - footFont * 2.7;
+  ctx.font = `${footFont}px Consolas, "Courier New", monospace`;
+  ctx.fillStyle = "rgba(215,215,215,0.68)";
+  ctx.fillText("SOLAR SYSTEM - SOL I-VIII - 30.07 AU SPAN", W * 0.5, footY);
+  ctx.fillStyle = "rgba(185,185,185,0.52)";
+  ctx.fillText("1 STAR - 8 PLANETS - 5 DWARF PLANETS - 290+ MOONS", W * 0.5, footY + footFont * 1.35);
+  ctx.fillText("AGE 4.603 BY - MASS 1.9885E30 KG - ORION ARM - MILKY WAY", W * 0.5, footY + footFont * 2.7);
+
+  ctx.restore();
+}
+
+document.addEventListener("mousemove", e => {
+  mouse.px = e.clientX;
+  mouse.py = e.clientY;
+  mouse.tx = (e.clientX / W - 0.5) * 2;
+  mouse.ty = (e.clientY / H - 0.5) * 2;
+  mouse.inside = true;
+  mouse.lastMove = performance.now();
+});
+
+document.addEventListener("mouseleave", () => {
+  mouse.inside = false;
+  mouse.px = -999;
+  mouse.py = -999;
+});
+
+window.addEventListener("resize", () => {
+  resize();
+});
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - lastTime < 1000 / CONFIG.fpsCap) return;
+
+  const dt = Math.min(0.08, Math.max(0.001, (now - lastTime) * 0.001));
+  lastTime = now;
+  simTime += dt;
+
+  // Smooth cursor parallax & gentle idle return to exact centered composition
+  const active = mouse.inside && (now - mouse.lastMove < 3500);
+  const k = 1 - Math.exp(-(active ? 4.5 : 1.5) * dt);
+  mouse.x += ((active ? mouse.tx : 0) - mouse.x) * k;
+  mouse.y += ((active ? mouse.ty : 0) - mouse.y) * k;
+  activeParallax += ((active ? 1 : 0) - activeParallax) * (1 - Math.exp(-3.0 * dt));
+
+  const pxShift = mouse.x * 16 * CONFIG.parallaxStrength;
+  const pyShift = mouse.y * 9 * CONFIG.parallaxStrength;
+
+  // Directional sunlight mainly from left (Sol), with very subtle cursor shift
+  let lx = -0.82 + mouse.x * 0.14 * activeParallax;
+  let ly = -0.22 + mouse.y * 0.16 * activeParallax;
+  let lz = 0.53;
+  const lLen = Math.hypot(lx, ly, lz);
+  lx /= lLen; ly /= lLen; lz /= lLen;
+
+  // Clear crisp flat dark charcoal background
+  ctx.fillStyle = CONFIG.bgColor;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  drawStars(simTime, pxShift, pyShift);
+  drawOrbitArcs(pxShift, pyShift);
+  drawAsteroids(simTime, pxShift, pyShift);
+  drawShootingStar(dt);
+
+  // Render every celestial body with crisp depth parallax & hover highlight
+  for (let i = 0; i < PLANETS.length; i++) {
+    const p = PLANETS[i];
+    const cx = baseOffsetX + p.xFrac * unit + pxShift * (0.35 + i * 0.03);
+    const cy = centerY + pyShift * (0.28 + i * 0.02);
+    const r = p.rFrac * unit;
+
+    const hitDist = Math.hypot(mouse.px - cx, mouse.py - cy);
+    const isHover = active && (hitDist < Math.max(r * 1.45, 36));
+    hoverFade[i] += ((isHover ? 1 : 0) - hoverFade[i]) * (1 - Math.exp(-6 * dt));
+
+    if (p.id === "terra") {
+      drawMoon(cx, cy, r, simTime, lx, ly, lz, false);
+      drawSpherePlanet(p, i, cx, cy, r, simTime, lx, ly, lz, hoverFade[i]);
+      drawMoon(cx, cy, r, simTime, lx, ly, lz, true);
+    } else if (p.hasRings) {
+      drawSaturnWithRings(p, cx, cy, r, simTime, lx, ly, lz, hoverFade[i]);
+    } else {
+      drawSpherePlanet(p, i, cx, cy, r, simTime, lx, ly, lz, hoverFade[i]);
+    }
+  }
+
+  drawLabelsAndFooter(pxShift);
+}
+
+resize();
+initScene();
+lastTime = performance.now();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

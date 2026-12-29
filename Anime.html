@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ASCII Chibi Teto Wallpaper</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #161015; /* plain background color */
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<script>
+// --- Tweak these to customize ---
+const CONFIG = {
+  bgColor: "#161015",     // plain background color (try "#ffffff" for light mode!)
+  fpsCap: 30,
+  cellW: 7,               // smaller = sharper detail, larger = chunkier ASCII
+  cellH: 9,
+  fontScale: 1.1,
+  ramp: " .:-=+*#%@",     // dark -> bright characters
+  colorBoost: 1.12,
+  idleMs: 2600,           // ms without cursor movement before relaxing to center
+  gazeSmooth: 8.5,        // snappy wide-eyed stare!
+  idleSmooth: 2.2,
+  blinkMinMs: 2800,
+  blinkMaxMs: 6000,
+  blinkDurationMs: 145,
+  worldW: 460,
+  worldH: 390,
+};
+
+const out = document.getElementById("out");
+const ctx = out.getContext("2d");
+
+// 2x supersampled offscreen canvas converted to colored ASCII
+const off = document.createElement("canvas");
+const octx = off.getContext("2d", { willReadFrequently: true });
+
+let cols = 0, rows = 0, offW = 0, offH = 0;
+let startX = 0, startY = 0;
+let fontStr = "";
+
+const gaze = { tx: 0, ty: 0, x: 0, y: 0, prevX: 0 };
+const mouse = { inside: false, lastMove: -Infinity, distNorm: 1 };
+let closeBlend = 0;
+
+// Spring physics for giant bouncy twin drills
+const sway = { val: 0, vel: 0 };
+
+// Blink state
+let nextBlinkAt = performance.now() + 2400;
+let blinkStart = -1;
+
+let lastTime = performance.now();
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function softClamp(v) {
+  return v / Math.hypot(v, 0.85);
+}
+
+function isLightBg(hex) {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 140;
+}
+
+function resize() {
+  document.body.style.background = CONFIG.bgColor;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = innerWidth, h = innerHeight;
+  out.width = Math.floor(w * dpr);
+  out.height = Math.floor(h * dpr);
+  out.style.width = w + "px";
+  out.style.height = h + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const aspect = CONFIG.worldW / CONFIG.worldH;
+  const maxW = w * 0.84;
+  const maxH = h * 0.88;
+  let portW = maxW;
+  let portH = portW / aspect;
+  if (portH > maxH) {
+    portH = maxH;
+    portW = portH * aspect;
+  }
+
+  const cellScale = clamp(Math.min(w, h) / 760, 0.82, 1.32);
+  const cw = Math.max(6, Math.round(CONFIG.cellW * cellScale));
+  const ch = Math.max(8, Math.round(CONFIG.cellH * cellScale));
+
+  cols = clamp(Math.round(portW / cw), 56, 128);
+  rows = clamp(Math.round(portH / ch), 46, 108);
+
+  CONFIG._cw = cw;
+  CONFIG._ch = ch;
+  startX = Math.floor((w - cols * cw) * 0.5 + cw * 0.5);
+  startY = Math.floor((h - rows * ch) * 0.5 + ch * 0.5);
+
+  const fontSize = Math.round(ch * CONFIG.fontScale);
+  fontStr = `bold ${fontSize}px Consolas, "Courier New", monospace`;
+  ctx.font = fontStr;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  offW = cols * 2;
+  offH = rows * 2;
+  off.width = offW;
+  off.height = offH;
+}
+
+const OUTLINE = "#5d0e22";
+const HAIR_MAIN = "#ec3460";
+const HAIR_DARK = "#ba1c44";
+const SKIN = "#fae3e3";
+const BLUSH = "#f29ba7";
+const EYE_PINK = "#ee336b";
+const SLATE = "#3b4754";
+
+// --- Giant chunky notched chibi twin drill ---
+function drawDrill(side, swayDeg) {
+  octx.save();
+  octx.translate(side * 96, -24);
+  octx.rotate(swayDeg * Math.PI / 180);
+  octx.scale(side, 1); // author once facing outward-right (+X)
+
+  // Deep shadow notch fill behind the sharp cutout
+  octx.fillStyle = HAIR_DARK;
+  octx.beginPath();
+  octx.moveTo(22, -26);
+  octx.lineTo(108, -14);
+  octx.lineTo(94, 18);
+  octx.lineTo(16, 10);
+  octx.closePath();
+  octx.fill();
+
+  // Main chunky flared drill silhouette matching the image
+  octx.fillStyle = HAIR_MAIN;
+  octx.strokeStyle = OUTLINE;
+  octx.lineWidth = 7;
+  octx.lineJoin = "round";
+  octx.lineCap = "round";
+
+  octx.beginPath();
+  // Top rounded boxy flare
+  octx.moveTo(-4, -56);
+  octx.bezierCurveTo(42, -74, 96, -66, 106, -42);
+  octx.bezierCurveTo(116, -20, 108, -2, 102, 8);
+  // Signature sharp inward notch on outer side
+  octx.lineTo(74, 6);
+  octx.quadraticCurveTo(64, 12, 92, 22);
+  // Plump middle jagged lobe
+  octx.bezierCurveTo(104, 42, 96, 62, 80, 68);
+  octx.lineTo(66, 66);
+  octx.quadraticCurveTo(86, 82, 82, 102);
+  // Bottom chunky curl flaring slightly outward
+  octx.bezierCurveTo(72, 120, 42, 122, 18, 108);
+  octx.bezierCurveTo(2, 96, -6, 68, -10, 32);
+  octx.closePath();
+  octx.fill();
+  octx.stroke();
+
+  // Subtle shading wedge right inside the outer notch
+  octx.fillStyle = HAIR_DARK;
+  octx.beginPath();
+  octx.moveTo(74, 5);
+  octx.lineTo(100, 7);
+  octx.lineTo(92, 22);
+  octx.lineTo(68, 12);
+  octx.closePath();
+  octx.fill();
+
+  octx.restore();
+}
+
+// --- Giant wide-eyed blank staring chibi eye ---
+function drawChibiEye(side, irisX, irisY, openAmt) {
+  const cx = side * 53;
+  const cy = 24;
+
+  if (openAmt <= 0.18) {
+    octx.strokeStyle = OUTLINE;
+    octx.lineWidth = 8;
+    octx.lineCap = "round";
+    octx.beginPath();
+    octx.moveTo(cx - 34, cy + 4);
+    octx.quadraticCurveTo(cx, cy + 14, cx + 34, cy + 4);
+    octx.stroke();
+    return;
+  }
+
+  octx.save();
+  octx.translate(cx, cy);
+  octx.scale(1, Math.max(0.14, openAmt));
+
+  const eyeShape = () => {
+    octx.beginPath();
+    octx.moveTo(-36, -4);
+    octx.bezierCurveTo(-32, -28, -14, -36, 4, -34);
+    octx.bezierCurveTo(24, -32, 36, -16, 36, 4);
+    octx.bezierCurveTo(36, 26, 20, 36, -2, 36);
+    octx.bezierCurveTo(-24, 36, -36, 22, -36, -4);
+    octx.closePath();
+  };
+
+  // Eye white + clip
+  octx.save();
+  if (side > 0) octx.scale(-1, 1);
+  eyeShape();
+  octx.fillStyle = "#fff9fa";
+  octx.fill();
+  octx.clip();
+  // Undo flip so BOTH eyes look in the exact same direction!
+  if (side > 0) octx.scale(-1, 1);
+
+  // Huge solid hot-pink staring circle iris!
+  octx.save();
+  octx.translate(irisX, irisY);
+  octx.fillStyle = EYE_PINK;
+  octx.strokeStyle = OUTLINE;
+  octx.lineWidth = 4.6;
+  octx.beginPath();
+  octx.ellipse(0, 2, 26.5, 29, 0, 0, Math.PI * 2);
+  octx.fill();
+  octx.stroke();
+  octx.restore();
+
+  octx.restore();
+
+  // Thick dark-maroon rounded upper lash arc & subtle lower rim
+  octx.save();
+  if (side > 0) octx.scale(-1, 1);
+  octx.strokeStyle = OUTLINE;
+  octx.lineWidth = 5;
+  eyeShape();
+  octx.stroke();
+
+  octx.strokeStyle = OUTLINE;
+  octx.lineWidth = 9.5;
+  octx.lineCap = "round";
+  octx.beginPath();
+  octx.arc(0, 2, 37, Math.PI * 1.12, Math.PI * 1.88);
+  octx.stroke();
+  octx.restore();
+
+  octx.restore();
+}
+
+function drawChibiTeto(now, openAmt) {
+  const t = now * 0.001;
+  const gx = gaze.x;
+  const gy = gaze.y;
+  const breath = Math.sin(t * 1.7) * 2.2;
+  const wiggle = closeBlend * Math.sin(t * 7.5) * 1.8;
+  const hairLag = sway.val;
+
+  octx.clearRect(0, 0, offW, offH);
+  octx.save();
+  octx.translate(offW * 0.5, offH * 0.5);
+  octx.scale(offW / CONFIG.worldW, offH / CONFIG.worldH);
+  octx.translate(0, 2 + breath);
+
+  // --- Tiny cute chibi body (stays anchored at bottom) ---
+  octx.save();
+  octx.translate(gx * 2.5, gy * 1.0 + 18);
+
+  // Teeny stubby dark-maroon legs
+  octx.fillStyle = "#3a0b16";
+  for (const s of [-1, 1]) {
+    octx.beginPath();
+    octx.moveTo(s * 20, 108);
+    octx.lineTo(s * 36, 108);
+    octx.quadraticCurveTo(s * 36, 134, s * 28, 136);
+    octx.quadraticCurveTo(s * 20, 134, s * 20, 108);
+    octx.closePath();
+    octx.fill();
+  }
+
+  // Little drooping sleeves + hot-pink hands/cuffs
+  octx.strokeStyle = OUTLINE;
+  octx.lineWidth = 6;
+  octx.lineJoin = "round";
+  for (const s of [-1, 1]) {
+    // Pink stubby mitten hand
+    octx.fillStyle = HAIR_MAIN;
+    octx.beginPath();
+    octx.ellipse(s * 54, 100, 12, 11, s * -0.4, 0, Math.PI * 2);
+    octx.fill();
+    octx.stroke();
+
+    // Dark slate sleeve arm
+    octx.fillStyle = SLATE;
+    octx.beginPath();
+    octx.moveTo(s * 32, 54);
+    octx.lineTo(s * 62, 86);
+    octx.quadraticCurveTo(s * 64, 102, s * 46, 98);
+    octx.lineTo(s * 28, 72);
+    octx.closePath();
+    octx.fill();
+    octx.stroke();
+
+    // Pink sleeve cuff trim
+    octx.strokeStyle = HAIR_MAIN;
+    octx.lineWidth = 4.5;
+    octx.beginPath();
+    octx.moveTo(s * 44, 92);
+    octx.lineTo(s * 58, 92);
+    octx.stroke();
+    octx.strokeStyle = OUTLINE;
+    octx.lineWidth = 6;
+  }
+
+  // Sleeveless dark charcoal-slate dress/top
+  octx.fillStyle = SLATE;
+  octx.beginPath();
+  octx.moveTo(-26, 48);
+  octx.lineTo(26, 48);
+  octx.lineTo(44, 98);
+  octx.quadraticCurveTo(0, 112, -44, 98);
+  octx.closePath();
+  octx.fill();
+  octx.stroke();
+
+  // Signature hot-pink center vertical stripe & hem trim!
+  octx.fillStyle = HAIR_MAIN;
+  octx.fillRect(-5, 49, 10, 54);
+
+  // Pleated skirt bottom hem lines & pink band
+  octx.fillStyle = SLATE;
+  octx.beginPath();
+  octx.moveTo(-42, 92);
+  octx.quadraticCurveTo(0, 102, 42, 92);
+  octx.lineTo(46, 114);
+  octx.quadraticCurveTo(0, 124, -46, 114);
+  octx.closePath();
+  octx.fill();
+  octx.stroke();
+
+  // Hot-pink skirt stripe
+  octx.strokeStyle = HAIR_MAIN;
+  octx.lineWidth = 5;
+  octx.beginPath();
+  octx.moveTo(-43, 104);
+  octx.quadraticCurveTo(0, 114, 43, 104);
+  octx.stroke();
+
+  // Vertical pleat dividers
+  octx.strokeStyle = OUTLINE;
+  octx.lineWidth = 4;
+  octx.beginPath();
+  octx.moveTo(-22, 98); octx.lineTo(-24, 116);
+  octx.moveTo(0, 100);   octx.lineTo(0, 118);
+  octx.moveTo(22, 98);  octx.lineTo(24, 116);
+  octx.stroke();
+
+  octx.restore(); // end body
+
+  // --- Giant oversized Chibi Head Assembly ---
+  octx.save();
+  const headX = gx * 11;
+  const headY = gy * 7.5;
+  const headRot = (gx * 5.8 - gy * 1.2 + wiggle) * Math.PI / 180;
+  octx.translate(headX, headY + 54);
+  octx.rotate(headRot);
+  octx.scale(1 - Math.abs(gx) * 0.02, 1);
+  octx.translate(0, -54);
+
+  // Giant fluffy twin drills behind head (shift opposite gaze + spring bounce!)
+  octx.save();
+  octx.translate(-gx * 8, -gy * 3);
+  drawDrill(-1, hairLag * 0.9 - gx * 2.5);
+  drawDrill(1, hairLag * 0.9 - gx * 2.5);
+  octx.restore();
+
+  // Chubby flat-bottomed round chibi face base
+  octx.fillStyle = SKIN;
+  octx.strokeStyle = OUTLINE;
+  octx.lineWidth = 7;
+  octx.lineJoin = "round";
+  octx.beginPath();
+  octx.moveTo(-108, 12);
+  octx.bezierCurveTo(-110, -76, -64, -124, 0, -124);
+  octx.bezierCurveTo(64, -124, 110, -76, 108, 12);
+  octx.bezierCurveTo(106, 62, 62, 76, 0, 76);
+  octx.bezierCurveTo(-62, 76, -106, 62, -108, 12);
+  octx.closePath();
+  octx.fill();
+  octx.stroke();
+
+  // --- Facial features (strong parallax!) ---
+  octx.save();
+  octx.translate(gx * 10, gy * 7.5);
+
+  // Wide soft blush ovals hugging lower-outer cheeks
+  const bAlpha = 0.72 + closeBlend * 0.25;
+  for (const s of [-1, 1]) {
+    octx.fillStyle = `rgba(242, 155, 167, ${bAlpha})`;
+    octx.beginPath();
+    octx.ellipse(s * 74, 52, 26, 13, s * -0.15, 0, Math.PI * 2);
+    octx.fill();
+  }
+
+  // Giant wide-set blank pink staring eyes!
+  const irisX = gx * 10.5;
+  const irisY = gy * 7.0;
+  drawChibiEye(-1, irisX, irisY, openAmt);
+  drawChibiEye(1, irisX, irisY, openAmt);
+
+  octx.restore(); // end facial features
+
+  // --- Front dome hair, spiky bangs & curved side cheek spikes ---
+  octx.save();
+  octx.translate(gx * 5.8 + hairLag * 0.22, gy * 3.0);
+
+  octx.fillStyle = HAIR_MAIN;
+  octx.strokeStyle = OUTLINE;
+  octx.lineWidth = 7;
+  octx.lineJoin = "round";
+  octx.lineCap = "round";
+
+  octx.beginPath();
+  // Cute double-flick ahoge tuft on top right of crown
+  octx.moveTo(-124, -18);
+  octx.bezierCurveTo(-124, -92, -66, -138, -4, -138);
+  octx.quadraticCurveTo(18, -162, 42, -158);
+  octx.quadraticCurveTo(50, -148, 30, -138);
+  octx.quadraticCurveTo(50, -142, 54, -132);
+  octx.quadraticCurveTo(46, -124, 24, -124);
+  octx.bezierCurveTo(78, -118, 124, -84, 124, -18);
+  // Right sweeping cheek lock curling inward at bottom
+  octx.bezierCurveTo(132, 34, 128, 86, 108, 114);
+  octx.quadraticCurveTo(108, 92, 96, 68);
+  octx.quadraticCurveTo(86, 86, 72, 100);
+  octx.bezierCurveTo(78, 66, 80, 26, 72, -16);
+  // Right spiky forehead bangs
+  octx.lineTo(54, -52);
+  octx.lineTo(44, -22);
+  // Big center bang dipping sharply between eyes!
+  octx.lineTo(24, 22);
+  octx.lineTo(6, 4);
+  octx.lineTo(-4, 18);
+  octx.lineTo(-24, -4);
+  octx.lineTo(-46, -54);
+  // Left spiky forehead & sweeping curved cheek lock
+  octx.lineTo(-72, -16);
+  octx.bezierCurveTo(-80, 26, -78, 66, -72, 100);
+  octx.quadraticCurveTo(-86, 86, -96, 68);
+  octx.quadraticCurveTo(-108, 92, -108, 114);
+  octx.bezierCurveTo(-128, 86, -132, 34, -124, -18);
+  octx.closePath();
+  octx.fill();
+  octx.stroke();
+
+  octx.restore(); // end front hair
+  octx.restore(); // end head assembly
+  octx.restore(); // end world transform
+}
+
+// --- Sample 2x offscreen canvas -> colored ASCII ---
+function renderAscii() {
+  const cw = CONFIG._cw;
+  const ch = CONFIG._ch;
+  const ramp = CONFIG.ramp;
+  const maxIdx = ramp.length - 1;
+  const boost = CONFIG.colorBoost;
+  const lightBg = isLightBg(CONFIG.bgColor);
+
+  ctx.fillStyle = CONFIG.bgColor;
+  ctx.fillRect(0, 0, innerWidth, innerHeight);
+  ctx.font = fontStr;
+
+  const img = octx.getImageData(0, 0, offW, offH).data;
+
+  for (let y = 0; y < rows; y++) {
+    const sy = startY + y * ch;
+    const y0 = y * 2;
+    const y1 = y0 + 1;
+
+    for (let x = 0; x < cols; x++) {
+      const x0 = x * 2;
+      const x1 = x0 + 1;
+
+      const i00 = (y0 * offW + x0) * 4;
+      const i10 = (y0 * offW + x1) * 4;
+      const i01 = (y1 * offW + x0) * 4;
+      const i11 = (y1 * offW + x1) * 4;
+
+      const a = (img[i00 + 3] + img[i10 + 3] + img[i01 + 3] + img[i11 + 3]) * 0.25;
+      if (a < 28) continue;
+
+      const alphaF = a / 255;
+      const r = (img[i00] + img[i10] + img[i01] + img[i11]) * 0.25;
+      const g = (img[i00 + 1] + img[i10 + 1] + img[i01 + 1] + img[i11 + 1]) * 0.25;
+      const b = (img[i00 + 2] + img[i10 + 2] + img[i01 + 2] + img[i11 + 2]) * 0.25;
+
+      const rawLum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      // Flip ramp brightness mapping if user switches CONFIG.bgColor to white!
+      let lum = lightBg ? (1 - rawLum * 0.85) : Math.pow(clamp(rawLum * alphaF, 0, 1), 0.72);
+      const idx = Math.max(1, Math.min(maxIdx, Math.round(lum * maxIdx)));
+
+      let rr, gg, bb;
+      if (lightBg) {
+        rr = Math.round(r);
+        gg = Math.round(g);
+        bb = Math.round(b);
+      } else {
+        // Lift dark-maroon outline & slate outfit gently so chunky chibi silhouette pops
+        const lift = rawLum < 0.2 ? 1.38 : boost;
+        rr = Math.min(255, Math.round(r * lift + (rawLum < 0.16 ? 26 : 0)));
+        gg = Math.min(255, Math.round(g * lift + (rawLum < 0.16 ? 12 : 0)));
+        bb = Math.min(255, Math.round(b * lift + (rawLum < 0.16 ? 18 : 0)));
+      }
+
+      ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+      ctx.fillText(ramp[idx], startX + x * cw, sy);
+    }
+  }
+}
+
+function updateCursor(clientX, clientY) {
+  const cx = innerWidth * 0.5;
+  const cy = innerHeight * 0.48;
+  const rx = Math.max(160, innerWidth * 0.4);
+  const ry = Math.max(160, innerHeight * 0.4);
+  const dx = (clientX - cx) / rx;
+  const dy = (clientY - cy) / ry;
+
+  gaze.tx = softClamp(dx);
+  gaze.ty = softClamp(dy);
+  mouse.distNorm = Math.hypot(dx, dy);
+  mouse.inside = true;
+  mouse.lastMove = performance.now();
+}
+
+document.addEventListener("mousemove", e => updateCursor(e.clientX, e.clientY));
+document.addEventListener("mouseleave", () => {
+  mouse.inside = false;
+  mouse.distNorm = 1;
+});
+window.addEventListener("resize", resize);
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - lastTime < 1000 / CONFIG.fpsCap) return;
+
+  const dt = Math.min(0.08, Math.max(0.001, (now - lastTime) * 0.001));
+  lastTime = now;
+
+  const active = mouse.inside && (now - mouse.lastMove < CONFIG.idleMs);
+  const targetX = active ? gaze.tx : 0;
+  const targetY = active ? gaze.ty : 0;
+  const speed = active ? CONFIG.gazeSmooth : CONFIG.idleSmooth;
+  const k = 1 - Math.exp(-speed * dt);
+
+  gaze.prevX = gaze.x;
+  gaze.x += (targetX - gaze.x) * k;
+  gaze.y += (targetY - gaze.y) * k;
+
+  // Bouncy drill spring physics
+  const vx = (gaze.x - gaze.prevX) / dt;
+  const targetSway = clamp(-vx * 2.1 + gaze.x * 2.8, -15, 15);
+  sway.vel += ((targetSway - sway.val) * 34 - sway.vel * 5.6) * dt;
+  sway.val += sway.vel * dt;
+
+  // Cute blush + tiny happy wiggle when cursor gets close
+  const targetClose = active && mouse.distNorm < 0.34 ? clamp(1 - mouse.distNorm / 0.34, 0, 1) : 0;
+  closeBlend += (targetClose - closeBlend) * (1 - Math.exp(-6 * dt));
+
+  // Blinking
+  let openAmt = 1;
+  if (blinkStart < 0 && now >= nextBlinkAt) blinkStart = now;
+  if (blinkStart >= 0) {
+    const p = (now - blinkStart) / CONFIG.blinkDurationMs;
+    if (p >= 1) {
+      blinkStart = -1;
+      nextBlinkAt = now + CONFIG.blinkMinMs + Math.random() * (CONFIG.blinkMaxMs - CONFIG.blinkMinMs);
+    } else {
+      openAmt = Math.pow(Math.abs(Math.cos(p * Math.PI)), 0.75);
+    }
+  }
+
+  drawChibiTeto(now, openAmt);
+  renderAscii();
+}
+
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

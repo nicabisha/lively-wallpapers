@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ASCII Pond Wallpaper</title>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #070d12;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+// --- Tweak these to customize ---
+const CONFIG = {
+  cellSize: 20,              // spacing between characters (bigger = lighter CPU)
+  fontSize: 15,
+  fpsCap: 30,
+  idleMs: 2200,              // ms without movement before gently settling
+  wakeSpeed: 7.0,            // how quickly cursor wakes the pond
+  sleepSpeed: 1.5,           // how gently it fades into calm rest
+  activeDamping: 0.972,      // ripple persistence while active (max < 1)
+  sleepDamping: 0.90,        // ripple damping as it eases into pause
+  wakeStrength: 0.42,        // strength of cursor wake
+  dropStrength: 1.9,         // strength of click ripple
+  edgeFadeCells: 3,          // softly absorb waves at screen edges
+  glyphs: [" ", ".", "·", "-", "~", "=", "≈", "+", "*", "#"],
+  // Palette (RGB)
+  deepColor: [14, 28, 38],
+  calmColor: [44, 78, 96],
+  aquaColor: [105, 224, 218],
+  foamColor: [220, 252, 248],
+};
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+let cols = 0, rows = 0, offsetX = 0, offsetY = 0;
+let curr, prev, base;
+
+const mouse = {
+  x: 0, y: 0,
+  px: 0, py: 0,
+  inside: false,
+  lastMove: -Infinity,
+  moved: false,
+};
+
+let influence = 0;
+let rafId = null;
+let lastFrameTime = 0;
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = innerWidth, h = innerHeight;
+  canvas.width = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+  canvas.style.width = w + "px";
+  canvas.style.height = h + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.font = `${CONFIG.fontSize}px monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  cols = Math.max(4, Math.floor(w / CONFIG.cellSize));
+  rows = Math.max(4, Math.floor(h / CONFIG.cellSize));
+  offsetX = (w - cols * CONFIG.cellSize) * 0.5 + CONFIG.cellSize * 0.5;
+  offsetY = (h - rows * CONFIG.cellSize) * 0.5 + CONFIG.cellSize * 0.5;
+
+  const total = cols * rows;
+  curr = new Float32Array(total);
+  prev = new Float32Array(total);
+  base = new Float32Array(total);
+
+  // Calm moonlight reflection bands when paused
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const nx = x / cols - 0.5;
+      const band = Math.exp(-nx * nx * 6.5);
+      const shimmer = 0.5 + 0.5 * Math.sin(y * 0.65 + Math.sin(x * 0.22) * 1.4);
+      const edge = 0.5 + 0.5 * Math.sin(x * 0.19 - y * 0.31);
+      base[y * cols + x] = 0.06 + band * shimmer * 0.19 + edge * 0.05;
+    }
+  }
+
+  draw();
+}
+
+function screenToGrid(sx, sy) {
+  return {
+    gx: (sx - offsetX) / CONFIG.cellSize,
+    gy: (sy - offsetY) / CONFIG.cellSize,
+  };
+}
+
+function disturbAt(gx, gy, strength, radius) {
+  const minX = Math.max(1, Math.floor(gx - radius));
+  const maxX = Math.min(cols - 2, Math.ceil(gx + radius));
+  const minY = Math.max(1, Math.floor(gy - radius));
+  const maxY = Math.min(rows - 2, Math.ceil(gy + radius));
+  const r2 = radius * radius;
+
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const dx = x - gx;
+      const dy = y - gy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= r2) {
+        const falloff = Math.cos((Math.sqrt(d2) / radius) * Math.PI * 0.5);
+        const i = y * cols + x;
+        curr[i] = clamp(curr[i] - strength * falloff * falloff, -2.5, 2.5);
+      }
+    }
+  }
+}
+
+function drawWakeSegment() {
+  const a = screenToGrid(mouse.px, mouse.py);
+  const b = screenToGrid(mouse.x, mouse.y);
+  const dist = Math.hypot(b.gx - a.gx, b.gy - a.gy);
+  const speedScale = clamp(dist * 0.32, 0.28, 1.35);
+  const steps = Math.max(1, Math.ceil(dist * 1.2));
+  const strength = CONFIG.wakeStrength * speedScale * Math.max(0.25, influence);
+
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    disturbAt(lerp(a.gx, b.gx, t), lerp(a.gy, b.gy, t), strength / Math.sqrt(steps), 1.6);
+  }
+  mouse.px = mouse.x;
+  mouse.py = mouse.y;
+  mouse.moved = false;
+}
+
+function stepWave(damping) {
+  let maxEnergy = 0;
+  const edge = CONFIG.edgeFadeCells;
+
+  for (let y = 1; y < rows - 1; y++) {
+    const rowOff = y * cols;
+    const ey = Math.min(y, rows - 1 - y);
+    for (let x = 1; x < cols - 1; x++) {
+      const i = rowOff + x;
+      const avg = (curr[i - 1] + curr[i + 1] + curr[i - cols] + curr[i + cols]) * 0.5;
+      let val = (avg - prev[i]) * damping;
+
+      // Softly absorb ripples near screen edges so they don't echo forever
+      const ex = Math.min(x, cols - 1 - x);
+      const ed = Math.min(ex, ey);
+      if (ed < edge) {
+        val *= 0.85 + 0.15 * (ed / edge);
+      }
+
+      if (val > 2.5) val = 2.5;
+      else if (val < -2.5) val = -2.5;
+
+      prev[i] = val;
+      const av = val < 0 ? -val : val;
+      if (av > maxEnergy) maxEnergy = av;
+    }
+  }
+
+  const tmp = prev;
+  prev = curr;
+  curr = tmp;
+  return maxEnergy;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+
+  const [dr, dg, db] = CONFIG.deepColor;
+  const [cr, cg, cb] = CONFIG.calmColor;
+  const [ar, ag, ab] = CONFIG.aquaColor;
+  const [fr, fg, fb] = CONFIG.foamColor;
+  const glyphs = CONFIG.glyphs;
+  const maxIdx = glyphs.length - 1;
+
+  for (let y = 0; y < rows; y++) {
+    const py = offsetY + y * CONFIG.cellSize;
+    const rowOff = y * cols;
+    for (let x = 0; x < cols; x++) {
+      const i = rowOff + x;
+      const px = offsetX + x * CONFIG.cellSize;
+
+      // Compute surface slope for top-left moonlight shading
+      let light = 0;
+      const h = curr[i];
+      if (x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
+        const dx = curr[i - 1] - curr[i + 1];
+        const dy = curr[i - cols] - curr[i + cols];
+        light = dx * 0.65 + dy * 0.65;
+      }
+
+      // Break the calm reflection band as ripples cross it
+      const crest = h > 0 ? h : 0;
+      const trough = h < 0 ? -h : 0;
+      const energy = clamp(Math.abs(h) * 1.15 + Math.abs(light) * 0.9, 0, 1);
+
+      const v = clamp(base[i] + light * 0.95 + crest * 0.42 - trough * 0.28, 0, 1);
+      const glyph = glyphs[Math.round(v * maxIdx)];
+      if (glyph === " ") continue;
+
+      let r, g, b;
+      if (trough > crest && light < 0) {
+        // Wave shadow / trough
+        const s = clamp(trough * 0.9 + -light * 0.6, 0, 1);
+        r = lerp(cr, dr, s);
+        g = lerp(cg, dg, s);
+        b = lerp(cb, db, s);
+      } else if (v > 0.68) {
+        // Specular moonlit foam glint
+        const s = clamp((v - 0.68) / 0.32, 0, 1);
+        r = lerp(ar, fr, s);
+        g = lerp(ag, fg, s);
+        b = lerp(ab, fb, s);
+      } else {
+        // Blend calm surface -> aqua ripple highlight
+        const s = clamp(energy * 0.9 + Math.max(0, light) * 0.7, 0, 1);
+        r = lerp(cr, ar, s);
+        g = lerp(cg, ag, s);
+        b = lerp(cb, ab, s);
+      }
+
+      ctx.fillStyle = `rgb(${r | 0},${g | 0},${b | 0})`;
+      ctx.fillText(glyph, px, py);
+    }
+  }
+}
+
+function tick(now) {
+  rafId = null;
+  const minInterval = 1000 / CONFIG.fpsCap;
+  if (now - lastFrameTime < minInterval) {
+    rafId = requestAnimationFrame(tick);
+    return;
+  }
+
+  const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameTime) * 0.001));
+  lastFrameTime = now;
+
+  const active = mouse.inside && (now - mouse.lastMove < CONFIG.idleMs);
+  const targetInf = active ? 1 : 0;
+  const infRate = active ? CONFIG.wakeSpeed : CONFIG.sleepSpeed;
+  influence += (targetInf - influence) * (1 - Math.exp(-infRate * dt));
+
+  if (mouse.moved && active) {
+    drawWakeSegment();
+  }
+
+  // Smoothly tighten damping as the pond eases into pause
+  const damping = lerp(CONFIG.sleepDamping, CONFIG.activeDamping, influence);
+  const maxEnergy = stepWave(damping);
+
+  draw();
+
+  // Keep running only while active or while ripples are still fading out
+  if (active || influence > 0.003 || maxEnergy > 0.004) {
+    rafId = requestAnimationFrame(tick);
+  } else {
+    influence = 0;
+    curr.fill(0);
+    prev.fill(0);
+    draw();
+  }
+}
+
+function wake() {
+  if (rafId === null) {
+    lastFrameTime = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+}
+
+document.addEventListener("mousemove", e => {
+  if (!mouse.inside || influence < 0.04) {
+    mouse.px = e.clientX;
+    mouse.py = e.clientY;
+  }
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+  mouse.inside = true;
+  mouse.moved = true;
+  mouse.lastMove = performance.now();
+  wake();
+});
+
+document.addEventListener("mousedown", e => {
+  const { gx, gy } = screenToGrid(e.clientX, e.clientY);
+  disturbAt(gx, gy, CONFIG.dropStrength, 2.2);
+  mouse.inside = true;
+  mouse.lastMove = performance.now();
+  wake();
+});
+
+document.addEventListener("mouseleave", () => {
+  mouse.inside = false;
+  wake();
+});
+
+window.addEventListener("resize", resize);
+resize();
+</script>
+</body>
+</html>
