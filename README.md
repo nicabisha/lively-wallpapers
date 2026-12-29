@@ -42,16 +42,19 @@ Every time you edit `config.json` (bump `version` or change `active`), your wall
    - `https://<your-username>.github.io/<repo-name>/live.html?w=Water.html` *(pins a specific wallpaper, still auto-reloads when `version` changes)*
    - `https://<your-username>.github.io/<repo-name>/` *(gallery / live preview page)*
 
-## Switching or Updating Wallpapers
+## Adding or Updating Wallpapers
 
-Edit `config.json`:
+Each entry in `config.json` has its own `version`, so updating one wallpaper **only** reloads desktops running that wallpaper:
 
 ```json
 {
-  "active": "SolarSystem.html",
-  "version": "2",
-  "pollSeconds": 120
+  "file": "MyWallpaper.html",
+  "title": "My Wallpaper",
+  "version": "1",
+  "description": "Short description shown on the gallery page."
 }
 ```
 
-Bump `"version"` whenever you push visual edits so `live.html` busts cache and smoothly reloads on every connected desktop.
+- **Add a new wallpaper:** drop `MyWallpaper.html` in the repo root, add an entry under `wallpapers` in `config.json`, and push. Other people's pinned wallpapers won't be affected.
+- **Push an update:** bump that wallpaper's `"version"` string and push.
+- **Switch your personal default:** change `"active"` in `config.json` (only affects plain `live.html`, not pinned `?w=...` URLs).

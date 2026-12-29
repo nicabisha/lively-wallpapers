@@ -172,9 +172,9 @@
   <section class="grid" id="grid"></section>
 
   <footer>
-    To auto-update in Lively Wallpaper, add <code>live.html</code> as a URL wallpaper.
-    Change <code>active</code> or bump <code>version</code> in <code>config.json</code> and push—connected wallpapers reload automatically.
-    Append <code>?w=Water.html</code> to pin a specific wallpaper, or <code>?poll=3</code> while editing locally.
+    Click <strong>Copy URL</strong> on any card to grab a pinned auto-updating URL (<code>live.html?w=...</code>) for Lively Wallpaper.
+    To update a wallpaper, bump its own <code>version</code> in <code>config.json</code> and push—only desktops running that wallpaper reload.
+    Use plain <code>live.html</code> if you want one URL that follows <code>active</code>, or add <code>?poll=3</code> while editing locally.
   </footer>
 </main>
 
@@ -203,20 +203,21 @@ function copyText(text, btn, label) {
 
 function render(cfg) {
   const meta = document.getElementById("meta");
-  meta.textContent = `Interactive HTML / ASCII wallpapers · v${cfg.version} · active: ${cfg.active}`;
+  meta.textContent = `Interactive HTML / ASCII wallpapers · ${cfg.wallpapers.length} total · active: ${cfg.active}`;
 
   const grid = document.getElementById("grid");
   grid.innerHTML = "";
 
   for (const w of cfg.wallpapers) {
     const isActive = w.file === cfg.active;
+    const wVer = String(w.version ?? cfg.version ?? "1");
     const card = document.createElement("article");
     card.className = "card" + (isActive ? " is-active" : "");
 
     const wrap = document.createElement("div");
     wrap.className = "preview-wrap";
     const frame = document.createElement("iframe");
-    frame.src = `${w.file}?v=${encodeURIComponent(cfg.version)}`;
+    frame.src = `${w.file}?v=${encodeURIComponent(wVer)}`;
     frame.loading = "lazy";
     frame.title = w.title;
     wrap.appendChild(frame);

@@ -78,7 +78,10 @@ async function syncConfig() {
     if (res.ok) {
       const cfg = await res.json();
       const file = pinnedFile || cfg.active || "SolarSystem.html";
-      const version = String(cfg.version ?? "1");
+      const entry = Array.isArray(cfg.wallpapers)
+        ? cfg.wallpapers.find(item => item.file === file)
+        : null;
+      const version = String(entry?.version ?? cfg.version ?? "1");
       loadWallpaper(file, version);
 
       if (!Number.isFinite(pollOverride) && Number.isFinite(cfg.pollSeconds) && cfg.pollSeconds >= 5) {
