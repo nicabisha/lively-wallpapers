@@ -60,3 +60,12 @@ Each entry in `config.json` has its own `version`, so updating one wallpaper **o
 - **Add a new wallpaper:** drop `MyWallpaper.html` in the repo root, add an entry under `wallpapers` in `config.json`, and push. Other people's pinned wallpapers won't be affected.
 - **Push an update:** bump that wallpaper's `"version"` string and push.
 - **Switch the fallback default:** change `"active"` in `config.json` (only affects plain `live.html`, not pinned `?w=...` URLs).
+
+## Credits & Inspiration
+
+All wallpapers are freshly implemented in HTML/Canvas, with visual inspiration credited below:
+
+- **`SolarSystem.html`** — Inspired by [this monochrome ASCII solar system wallpaper on Wallhaven](https://wallhaven.cc/w/6l7zv6) (uploaded by [Anduri1](https://wallhaven.cc/user/Anduri1); original source not listed on Wallhaven).
+- **`Anime.html`** — Features **Kasane Teto** (character © [TWINDRILL](https://kasaneteto.jp/)). Based on a chibi fanart reference whose original artist is unknown.
+
+If you know the original creator of either reference, feel free to open an issue or pull request so proper credit can be added!
