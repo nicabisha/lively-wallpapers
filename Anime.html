@@ -227,29 +227,16 @@ function drawChibiEye(side, irisX, irisY, openAmt) {
   // Undo flip so BOTH eyes look in the exact same direction!
   if (side > 0) octx.scale(-1, 1);
 
-  // Clear wide-eyed hot-pink iris with glossy white highlight so it pops against the sclera
+  // Big cute soft hot-pink chibi iris filling most of the eye (warm blank stare, not creepy!)
   octx.save();
   octx.translate(irisX, irisY);
-  const ig = octx.createRadialGradient(0, -4, 3, 0, 2, 22);
-  ig.addColorStop(0, "#ff5b8e");
-  ig.addColorStop(0.65, EYE_PINK);
-  ig.addColorStop(1, "#a81847");
-  octx.fillStyle = ig;
-  octx.strokeStyle = "#4d0a1e";
+  octx.fillStyle = "#f23d74";
+  octx.strokeStyle = "#5c0e22";
   octx.lineWidth = 3.8;
   octx.beginPath();
-  octx.ellipse(0, 2, 18.5, 20.5, 0, 0, Math.PI * 2);
+  octx.ellipse(0, 3, 25.5, 27.5, 0, 0, Math.PI * 2);
   octx.fill();
   octx.stroke();
-
-  // Crisp white eye highlight dot + tiny lower sparkle
-  octx.fillStyle = "#ffffff";
-  octx.beginPath();
-  octx.ellipse(-6, -6, 5.2, 5.8, -0.2, 0, Math.PI * 2);
-  octx.fill();
-  octx.beginPath();
-  octx.arc(6, 9, 2.4, 0, Math.PI * 2);
-  octx.fill();
   octx.restore();
 
   octx.restore();
@@ -454,28 +441,26 @@ function drawChibiTeto(now, openAmt) {
   octx.quadraticCurveTo(50, -142, 54, -132);
   octx.quadraticCurveTo(46, -124, 24, -124);
   octx.bezierCurveTo(78, -118, 124, -84, 124, -18);
-  // Right sweeping cheek lock (stays cleanly outside the right eye)
-  octx.bezierCurveTo(132, 34, 128, 86, 108, 114);
-  octx.quadraticCurveTo(106, 92, 98, 72);
-  octx.quadraticCurveTo(92, 86, 82, 98);
-  octx.bezierCurveTo(92, 66, 92, 26, 86, -16);
-  // Arch cleanly above right eye
-  octx.lineTo(62, -68);
-  octx.lineTo(36, -24);
-  // Cute center bang dipping strictly between the two eyes
-  octx.lineTo(20, 6);
-  octx.lineTo(8, -10);
-  octx.lineTo(-4, 14);
-  octx.lineTo(-18, -12);
-  octx.lineTo(-28, -28);
-  // Arch cleanly above left eye
-  octx.lineTo(-52, -72);
-  // Left sweeping cheek lock (stays cleanly outside the left eye)
-  octx.lineTo(-86, -16);
-  octx.bezierCurveTo(-92, 26, -92, 66, -82, 98);
-  octx.quadraticCurveTo(-92, 86, -98, 72);
-  octx.quadraticCurveTo(-106, 92, -108, 114);
-  octx.bezierCurveTo(-128, 86, -132, 34, -124, -18);
+  // Right side bang cut to cheek length
+  octx.bezierCurveTo(130, 12, 124, 42, 110, 62);
+  octx.quadraticCurveTo(106, 48, 100, 38);
+  octx.quadraticCurveTo(94, 48, 86, 56);
+  octx.quadraticCurveTo(98, 36, 102, 12);
+  // Smooth diagonal A-frame edge sweeping up to the right crown parting peak
+  octx.quadraticCurveTo(86, -34, 46, -80);
+  // Shorter cute center bang V-wedge sitting neatly above the nose bridge
+  octx.quadraticCurveTo(38, -36, 20, -10);
+  octx.lineTo(10, -24);
+  octx.lineTo(-4, -4);
+  octx.lineTo(-18, -26);
+  // Sweeps straight back up to the left crown parting peak
+  octx.quadraticCurveTo(-36, -48, -46, -86);
+  // Smooth diagonal A-frame edge sweeping down to the left cheek-length side bang
+  octx.quadraticCurveTo(-86, -34, -102, 12);
+  octx.quadraticCurveTo(-98, 36, -86, 56);
+  octx.quadraticCurveTo(-94, 48, -100, 38);
+  octx.quadraticCurveTo(-106, 48, -110, 62);
+  octx.bezierCurveTo(-124, 42, -130, 12, -124, -18);
   octx.closePath();
   octx.fill();
   octx.stroke();
