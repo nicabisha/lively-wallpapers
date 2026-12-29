@@ -86,9 +86,6 @@
     .card:hover {
       border-color: #45454f;
     }
-    .card.is-active {
-      border-color: #4f7a72;
-    }
     .preview-wrap {
       position: relative;
       height: 170px;
@@ -103,19 +100,6 @@
       transform: scale(0.5);
       transform-origin: 0 0;
       pointer-events: none;
-    }
-    .badge {
-      position: absolute;
-      top: 10px;
-      right: 10px;
-      font-size: 10px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      padding: 3px 7px;
-      border-radius: 4px;
-      background: rgba(20, 38, 33, 0.9);
-      border: 1px solid #4f7a72;
-      color: #9bf2de;
     }
     .body {
       padding: 16px;
@@ -203,16 +187,15 @@ function copyText(text, btn, label) {
 
 function render(cfg) {
   const meta = document.getElementById("meta");
-  meta.textContent = `Interactive HTML / ASCII wallpapers · ${cfg.wallpapers.length} total · active: ${cfg.active}`;
+  meta.textContent = `Interactive HTML / ASCII wallpapers · ${cfg.wallpapers.length} total`;
 
   const grid = document.getElementById("grid");
   grid.innerHTML = "";
 
   for (const w of cfg.wallpapers) {
-    const isActive = w.file === cfg.active;
     const wVer = String(w.version ?? cfg.version ?? "1");
     const card = document.createElement("article");
-    card.className = "card" + (isActive ? " is-active" : "");
+    card.className = "card";
 
     const wrap = document.createElement("div");
     wrap.className = "preview-wrap";
@@ -221,13 +204,6 @@ function render(cfg) {
     frame.loading = "lazy";
     frame.title = w.title;
     wrap.appendChild(frame);
-
-    if (isActive) {
-      const badge = document.createElement("span");
-      badge.className = "badge";
-      badge.textContent = "Active";
-      wrap.appendChild(badge);
-    }
 
     const body = document.createElement("div");
     body.className = "body";

@@ -221,39 +221,52 @@ function drawChibiEye(side, irisX, irisY, openAmt) {
   octx.save();
   if (side > 0) octx.scale(-1, 1);
   eyeShape();
-  octx.fillStyle = "#fff9fa";
+  octx.fillStyle = "#ffffff";
   octx.fill();
   octx.clip();
   // Undo flip so BOTH eyes look in the exact same direction!
   if (side > 0) octx.scale(-1, 1);
 
-  // Huge solid hot-pink staring circle iris!
+  // Clear wide-eyed hot-pink iris with glossy white highlight so it pops against the sclera
   octx.save();
   octx.translate(irisX, irisY);
-  octx.fillStyle = EYE_PINK;
-  octx.strokeStyle = OUTLINE;
-  octx.lineWidth = 4.6;
+  const ig = octx.createRadialGradient(0, -4, 3, 0, 2, 22);
+  ig.addColorStop(0, "#ff5b8e");
+  ig.addColorStop(0.65, EYE_PINK);
+  ig.addColorStop(1, "#a81847");
+  octx.fillStyle = ig;
+  octx.strokeStyle = "#4d0a1e";
+  octx.lineWidth = 3.8;
   octx.beginPath();
-  octx.ellipse(0, 2, 26.5, 29, 0, 0, Math.PI * 2);
+  octx.ellipse(0, 2, 18.5, 20.5, 0, 0, Math.PI * 2);
   octx.fill();
   octx.stroke();
+
+  // Crisp white eye highlight dot + tiny lower sparkle
+  octx.fillStyle = "#ffffff";
+  octx.beginPath();
+  octx.ellipse(-6, -6, 5.2, 5.8, -0.2, 0, Math.PI * 2);
+  octx.fill();
+  octx.beginPath();
+  octx.arc(6, 9, 2.4, 0, Math.PI * 2);
+  octx.fill();
   octx.restore();
 
   octx.restore();
 
-  // Thick dark-maroon rounded upper lash arc & subtle lower rim
+  // Crisp dark-maroon upper lash arc & light lower rim (won't eat the white sclera in ASCII)
   octx.save();
   if (side > 0) octx.scale(-1, 1);
   octx.strokeStyle = OUTLINE;
-  octx.lineWidth = 5;
+  octx.lineWidth = 3.4;
   eyeShape();
   octx.stroke();
 
   octx.strokeStyle = OUTLINE;
-  octx.lineWidth = 9.5;
+  octx.lineWidth = 6.8;
   octx.lineCap = "round";
   octx.beginPath();
-  octx.arc(0, 2, 37, Math.PI * 1.12, Math.PI * 1.88);
+  octx.arc(0, 2, 37, Math.PI * 1.14, Math.PI * 1.86);
   octx.stroke();
   octx.restore();
 
