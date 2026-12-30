@@ -10,7 +10,7 @@ Interactive HTML / ASCII desktop wallpapers made for **Lively Wallpaper** (and b
 | File | Description |
 | --- | --- |
 | `SolarSystem.html` | Live monochrome ASCII solar system with 3D-rotating planets, boiling Sol corona, orbiting Luna, Saturn's rings, asteroid belt, twinkling stars, and hover telemetry. |
-| `Anime.html` | Colored dynamic ASCII chibi Kasane Teto with cursor-tracking eyes, head tilt, bouncing drills, natural blinking, and audio-reactive dancing (closed vibing eyes) + masked ASCII spectrum bars behind her (via Lively `--audio`). |
+| `Anime.html` | Colored dynamic ASCII chibi Kasane Teto with cursor-tracking eyes, head tilt, bouncing drills, and natural blinking. |
 
 *(The interactive ASCII pond lives on as the color-matched background of `index.html`; `Water.html` is kept in the repo as a standalone version.)*
 
@@ -43,14 +43,6 @@ http://localhost:5500/live.html?w=SolarSystem.html&poll=2
 ```
 
 Every time you bump that wallpaper's `version` in `config.json`, Lively reloads it within 2 seconds.
-
-### Enabling Audio Reactivity (`Anime.html`)
-`Anime.html` uses Lively's `livelyAudioListener` API (forwarded through `live.html`) to react to system audio. To make Lively pass audio data:
-1. Right-click the wallpaper card in Lively → **Open file location**.
-2. Open `LivelyInfo.json` in that folder and change `"Arguments": null` (or `""`) to `"Arguments": "--audio"`.
-3. Save the file, then switch away from the wallpaper and back (or restart Lively).
-
-*(In regular browsers without Lively audio, Teto simply stays calm and keeps tracking your cursor.)*
 
 ## Adding or Updating Wallpapers
 

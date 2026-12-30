@@ -70,15 +70,6 @@ for (const type of ["mousemove", "mouseleave", "mousedown", "mouseup"]) {
   });
 }
 
-// Forward Lively system audio data into the active wallpaper iframe
-window.livelyAudioListener = function(audioArray) {
-  try {
-    stage.contentWindow?.livelyAudioListener?.(audioArray);
-  } catch (_) {
-    // ignore cross-origin or mid-load frames
-  }
-};
-
 async function syncConfig() {
   let delaySec = Number.isFinite(pollOverride) && pollOverride >= 1 ? pollOverride : 120;
 
