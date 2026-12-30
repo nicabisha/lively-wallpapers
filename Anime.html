@@ -35,11 +35,11 @@ const CONFIG = {
   blinkMaxMs: 6000,
   blinkDurationMs: 145,
   // Audio-reactive settings (active in Lively Wallpaper with --audio)
-  audioIdleMs: 1400,      // ms of silence before relaxing waveform & head bob
-  beatThreshold: 1.26,    // spike multiplier over rolling bass average
-  beatMin: 0.10,          // minimum bass energy to trigger a beat bob
-  beatCooldownMs: 210,    // min ms between consecutive beat bobs
-  showWaveform: true,     // horizontal ASCII waveform behind Teto
+  audioIdleMs: 1400,      // ms of silence before relaxing bars & dance
+  beatThreshold: 1.24,    // spike multiplier over rolling bass average
+  beatMin: 0.08,          // minimum bass energy to trigger a beat bounce
+  beatCooldownMs: 200,    // min ms between consecutive beat bounces
+  showSpectrum: true,     // ASCII spectrum bars strictly behind Teto
   worldW: 460,
   worldH: 390,
 };
@@ -68,6 +68,7 @@ const beatTilt = { val: 0, vel: 0 };
 const AUDIO_BINS = 64;
 const audioRaw = new Float32Array(AUDIO_BINS);
 const audioSmooth = new Float32Array(AUDIO_BINS);
+const peakHold = new Float32Array(AUDIO_BINS);
 const audio = {
   lastData: -Infinity,
   lastActive: -Infinity,
@@ -212,18 +213,30 @@ function drawDrill(side, swayDeg) {
   octx.restore();
 }
 
-// --- Giant wide-eyed blank staring chibi eye ---
-function drawChibiEye(side, irisX, irisY, openAmt) {
+// --- Giant wide-eyed blank staring chibi eye (closes happily while vibing!) ---
+function drawChibiEye(side, irisX, irisY, openAmt, vibing) {
   const cx = side * 53;
   const cy = 24;
 
-  if (openAmt <= 0.18) {
+  if (vibing) {
+    // Happy curved closed vibing eyes (^ ^) — bold so they read cleanly in ASCII
     octx.strokeStyle = OUTLINE;
-    octx.lineWidth = 8;
+    octx.lineWidth = 11;
     octx.lineCap = "round";
     octx.beginPath();
-    octx.moveTo(cx - 34, cy + 4);
-    octx.quadraticCurveTo(cx, cy + 14, cx + 34, cy + 4);
+    octx.moveTo(cx - 30, cy + 12);
+    octx.quadraticCurveTo(cx, cy - 18, cx + 30, cy + 12);
+    octx.stroke();
+    return;
+  }
+
+  if (openAmt <= 0.18) {
+    octx.strokeStyle = OUTLINE;
+    octx.lineWidth = 9;
+    octx.lineCap = "round";
+    octx.beginPath();
+    octx.moveTo(cx - 32, cy + 4);
+    octx.quadraticCurveTo(cx, cy + 14, cx + 32, cy + 4);
     octx.stroke();
     return;
   }
@@ -289,19 +302,28 @@ function drawChibiTeto(now, openAmt) {
   const t = now * 0.001;
   const gx = gaze.x;
   const gy = gaze.y;
-  const breath = Math.sin(t * 1.7) * 2.2;
+  const vibing = audio.musicLevel > 0.25;
+  const pulse = audio.beatPulse * audio.musicLevel;
+  const breath = Math.sin(t * 1.7) * 2.2 * (1 - audio.musicLevel * 0.6);
   const wiggle = closeBlend * Math.sin(t * 7.5) * 1.8;
   const hairLag = sway.val;
+  const grooveX = beatTilt.val * 0.9 * audio.musicLevel;
+  const armBounce = Math.sin(audio.phase * 1.0) * 6.0 * audio.musicLevel;
 
   octx.clearRect(0, 0, offW, offH);
   octx.save();
   octx.translate(offW * 0.5, offH * 0.5);
   octx.scale(offW / CONFIG.worldW, offH / CONFIG.worldH);
-  octx.translate(0, 2 + breath + bob.val);
 
-  // --- Tiny cute chibi body (stays anchored at bottom) ---
+  // Feet-anchored squash & stretch on beat impact so the bounce feels snappy!
+  octx.translate(grooveX, 148 + breath + bob.val * 0.55);
+  octx.scale(1 + pulse * 0.055, 1 - pulse * 0.068);
+  octx.translate(0, -146);
+
+  // --- Tiny cute chibi body (sways & waves arms gently to the beat!) ---
   octx.save();
   octx.translate(gx * 2.5, gy * 1.0 + 18);
+  octx.rotate((beatTilt.val * 0.35) * Math.PI / 180);
 
   // Teeny stubby dark-maroon legs
   octx.fillStyle = "#3a0b16";
@@ -320,10 +342,11 @@ function drawChibiTeto(now, openAmt) {
   octx.lineWidth = 6;
   octx.lineJoin = "round";
   for (const s of [-1, 1]) {
+    const aLift = s * armBounce;
     // Pink stubby mitten hand
     octx.fillStyle = HAIR_MAIN;
     octx.beginPath();
-    octx.ellipse(s * 54, 100, 12, 11, s * -0.4, 0, Math.PI * 2);
+    octx.ellipse(s * 54, 100 + aLift, 12, 11, s * -0.4, 0, Math.PI * 2);
     octx.fill();
     octx.stroke();
 
@@ -331,8 +354,8 @@ function drawChibiTeto(now, openAmt) {
     octx.fillStyle = SLATE;
     octx.beginPath();
     octx.moveTo(s * 32, 54);
-    octx.lineTo(s * 62, 86);
-    octx.quadraticCurveTo(s * 64, 102, s * 46, 98);
+    octx.lineTo(s * 62, 86 + aLift);
+    octx.quadraticCurveTo(s * 64, 102 + aLift, s * 46, 98 + aLift);
     octx.lineTo(s * 28, 72);
     octx.closePath();
     octx.fill();
@@ -342,8 +365,8 @@ function drawChibiTeto(now, openAmt) {
     octx.strokeStyle = HAIR_MAIN;
     octx.lineWidth = 4.5;
     octx.beginPath();
-    octx.moveTo(s * 44, 92);
-    octx.lineTo(s * 58, 92);
+    octx.moveTo(s * 44, 92 + aLift);
+    octx.lineTo(s * 58, 92 + aLift);
     octx.stroke();
     octx.strokeStyle = OUTLINE;
     octx.lineWidth = 6;
@@ -396,8 +419,8 @@ function drawChibiTeto(now, openAmt) {
 
   // --- Giant oversized Chibi Head Assembly ---
   octx.save();
-  const headX = gx * 11;
-  const headY = gy * 7.5 + bob.val * 0.45;
+  const headX = gx * 11 * (1 - audio.musicLevel * 0.45);
+  const headY = gy * 7.5 * (1 - audio.musicLevel * 0.45) + bob.val * 0.85;
   const headRot = (gx * 5.8 - gy * 1.2 + wiggle + beatTilt.val) * Math.PI / 180;
   octx.translate(headX, headY + 54);
   octx.rotate(headRot);
@@ -430,8 +453,8 @@ function drawChibiTeto(now, openAmt) {
   octx.save();
   octx.translate(gx * 10, gy * 7.5);
 
-  // Wide soft blush ovals hugging lower-outer cheeks
-  const bAlpha = 0.72 + closeBlend * 0.25;
+  // Wide soft blush ovals hugging lower-outer cheeks (warms up while vibing!)
+  const bAlpha = clamp(0.72 + closeBlend * 0.25 + audio.musicLevel * 0.2, 0, 1);
   for (const s of [-1, 1]) {
     octx.fillStyle = `rgba(242, 155, 167, ${bAlpha})`;
     octx.beginPath();
@@ -439,11 +462,11 @@ function drawChibiTeto(now, openAmt) {
     octx.fill();
   }
 
-  // Giant wide-set blank pink staring eyes!
+  // Giant wide-set pink eyes (or happy closed ^ ^ arcs while vibing to music!)
   const irisX = gx * 10.5;
   const irisY = gy * 7.0;
-  drawChibiEye(-1, irisX, irisY, openAmt);
-  drawChibiEye(1, irisX, irisY, openAmt);
+  drawChibiEye(-1, irisX, irisY, openAmt, vibing);
+  drawChibiEye(1, irisX, irisY, openAmt, vibing);
 
   octx.restore(); // end facial features
 
@@ -495,81 +518,77 @@ function drawChibiTeto(now, openAmt) {
   octx.restore(); // end world transform
 }
 
-// --- Horizontal ASCII waveform behind Teto (reacts to system audio) ---
-function drawWaveform(lightBg) {
-  if (!CONFIG.showWaveform || audio.musicLevel < 0.008) return;
+// --- Minimal ASCII spectrum bars strictly behind Teto's silhouette ---
+function drawSpectrumBars(lightBg, isBlockedCell) {
+  if (!CONFIG.showSpectrum || audio.musicLevel < 0.008) return;
 
   const cw = CONFIG._cw;
   const ch = CONFIG._ch;
   const w = innerWidth;
   const h = innerHeight;
-  const midY = h * 0.50;
-  const totalCols = Math.ceil(w / cw);
-  const maxAmpRows = Math.max(7, Math.floor((h * 0.30) / ch));
-  const waveChars = [" ", ".", ":", "-", "~", "=", "+", "*", "#"];
   const level = audio.musicLevel;
   const pulse = audio.beatPulse;
-  const phase = audio.phase;
+
+  const barCols = 2;              // characters per bar
+  const gapCols = 1;              // dark spacer between bars
+  const strideCols = barCols + gapCols;
+  const numBars = Math.max(12, Math.floor(w / (cw * strideCols)));
+  const totalBarW = numBars * strideCols * cw - gapCols * cw;
+  const originX = Math.floor((w - totalBarW) * 0.5);
+  const bottomY = h - Math.round(ch * 0.9);
+  const maxBarRows = Math.max(10, Math.floor((h * 0.62) / ch));
 
   ctx.font = fontStr;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  for (let c = 0; c < totalCols; c++) {
-    const u = (c + 0.5) / totalCols; // 0..1 across full width
-    const distCenter = Math.abs(u - 0.5) * 2; // 0 at center, 1 at left/right edges
-    // Mirror low -> high frequencies outward from center so bass frames Teto symmetrically
-    const binF = Math.pow(distCenter, 1.15) * (AUDIO_BINS - 1);
-    const b0 = Math.min(AUDIO_BINS - 1, Math.floor(binF));
-    const b1 = Math.min(AUDIO_BINS - 1, b0 + 1);
-    const frac = binF - b0;
-    const spec = audioSmooth[b0] * (1 - frac) + audioSmooth[b1] * frac;
+  for (let b = 0; b < numBars; b++) {
+    const u = (b + 0.5) / numBars;          // 0..1 across width
+    const distCenter = Math.abs(u - 0.5) * 2; // 0 center (bass), 1 edges (treble)
+    const binIdx = Math.min(AUDIO_BINS - 1, Math.floor(Math.pow(distCenter, 1.18) * (AUDIO_BINS - 1)));
 
-    // Gentle edge taper + center bass boost
-    const env = (0.35 + 0.65 * Math.sin(u * Math.PI)) * level;
-    const rawAmp = (spec * 1.18 + audio.bass * (1 - distCenter) * 0.32 + pulse * 0.20) * env;
+    const raw = audioSmooth[binIdx] * (1.05 + (1 - distCenter) * 0.25) * level;
+    const val = clamp(raw, 0, 1);
+    const barRows = Math.round(val * maxBarRows);
+    const peakRows = Math.min(maxBarRows, Math.round(peakHold[binIdx] * level * maxBarRows));
+    const baseColX = originX + b * strideCols * cw;
 
-    // Oscillating horizontal wave ribbon + subtle harmonic echo
-    const wave1 = Math.sin(distCenter * 11.5 - phase * 1.0) * rawAmp;
-    const wave2 = Math.sin(distCenter * 19.0 + phase * 1.35) * rawAmp * 0.55;
-    const peak = clamp(Math.max(Math.abs(wave1), Math.abs(wave2), rawAmp * 0.38), 0, 1.05);
-    const span = Math.round(peak * maxAmpRows);
-    const centerX = c * cw + cw * 0.5;
+    for (let k = 0; k < barCols; k++) {
+      const px = baseColX + k * cw + cw * 0.5;
 
-    // Subtle horizontal center baseline tick
-    if (span === 0) {
-      const a = 0.16 * level;
-      ctx.fillStyle = lightBg ? `rgba(110,40,65,${a.toFixed(2)})` : `rgba(155,75,105,${a.toFixed(2)})`;
-      ctx.fillText("-", centerX, midY);
-      continue;
-    }
-
-    // Draw mirrored vertical slice of the horizontal waveform
-    for (let dy = -span; dy <= span; dy++) {
-      const ady = Math.abs(dy);
-      const t = 1 - ady / (span + 0.6); // 1 at midline, 0 at outer wave edge
-      const onRibbon1 = Math.abs(dy - Math.round(wave1 * maxAmpRows)) <= 0;
-      const onRibbon2 = Math.abs(dy - Math.round(wave2 * maxAmpRows)) <= 0;
-
-      // Pick crisp ASCII glyph (brighter/denser on the travelling wave crests)
-      let gIdx = Math.round(t * 4.5 + (onRibbon1 ? 3.2 : 0) + (onRibbon2 ? 1.5 : 0) + pulse * 1.2);
-      gIdx = clamp(gIdx, 1, waveChars.length - 1);
-      const chGlyph = waveChars[gIdx];
-      if (chGlyph === " ") continue;
-
-      const alpha = clamp((0.14 + t * 0.34 + (onRibbon1 ? 0.30 : 0) + (onRibbon2 ? 0.12 : 0) + pulse * 0.16) * level, 0, 0.85);
-      if (lightBg) {
-        const r = Math.round(145 + (onRibbon1 ? 75 : 0) + pulse * 20);
-        const g = Math.round(45 + t * 35);
-        const b = Math.round(80 + t * 35);
-        ctx.fillStyle = `rgba(${Math.min(255, r)},${g},${b},${alpha.toFixed(2)})`;
-      } else {
-        const r = Math.round(128 + t * 65 + (onRibbon1 ? 52 : 0) + pulse * 25);
-        const g = Math.round(38 + t * 36 + (onRibbon1 ? 30 : 0) + pulse * 18);
-        const b = Math.round(70 + t * 48 + (onRibbon1 ? 36 : 0) + pulse * 20);
-        ctx.fillStyle = `rgba(${Math.min(255, r)},${Math.min(255, g)},${Math.min(255, b)},${alpha.toFixed(2)})`;
+      // Subtle bottom anchor tick
+      const anchorY = bottomY;
+      if (!isBlockedCell(px, anchorY)) {
+        const a = 0.14 * level;
+        ctx.fillStyle = lightBg ? `rgba(120,50,75,${a.toFixed(2)})` : `rgba(145,75,105,${a.toFixed(2)})`;
+        ctx.fillText(".", px, anchorY);
       }
-      ctx.fillText(chGlyph, centerX, midY + dy * ch);
+
+      // Vertical bar stack rising behind Teto
+      for (let r = 1; r <= barRows; r++) {
+        const py = bottomY - r * ch;
+        if (py < ch || isBlockedCell(px, py)) continue;
+        const frac = r / Math.max(1, maxBarRows);
+        const glyph = frac > 0.65 ? "#" : frac > 0.35 ? "=" : ":";
+        const alpha = clamp((0.18 + frac * 0.34 + pulse * 0.08) * level, 0, 0.62);
+
+        if (lightBg) {
+          ctx.fillStyle = `rgba(${Math.round(170 + frac * 55)},${Math.round(55 + frac * 30)},${Math.round(95 + frac * 40)},${alpha.toFixed(2)})`;
+        } else {
+          ctx.fillStyle = `rgba(${Math.round(118 + frac * 110)},${Math.round(42 + frac * 52)},${Math.round(74 + frac * 76)},${alpha.toFixed(2)})`;
+        }
+        ctx.fillText(glyph, px, py);
+      }
+
+      // Crisp floating peak-hold cap
+      if (peakRows > barRows + 1 && peakRows > 2) {
+        const py = bottomY - peakRows * ch;
+        if (py >= ch && !isBlockedCell(px, py)) {
+          const alpha = clamp(0.46 * level, 0, 0.65);
+          ctx.fillStyle = lightBg ? `rgba(180,55,95,${alpha.toFixed(2)})` : `rgba(242,145,180,${alpha.toFixed(2)})`;
+          ctx.fillText("-", px, py);
+        }
+      }
     }
   }
 }
@@ -583,12 +602,45 @@ function renderAscii() {
   const boost = CONFIG.colorBoost;
   const lightBg = isLightBg(CONFIG.bgColor);
 
+  const img = octx.getImageData(0, 0, offW, offH).data;
+
+  // Build silhouette occupancy grid (padded by 1 cell) so bars NEVER bleed through Teto
+  const occ = new Uint8Array(cols * rows);
+  for (let y = 0; y < rows; y++) {
+    const y0 = y * 2;
+    const y1 = y0 + 1;
+    for (let x = 0; x < cols; x++) {
+      const x0 = x * 2;
+      const x1 = x0 + 1;
+      const a = (
+        img[(y0 * offW + x0) * 4 + 3] +
+        img[(y0 * offW + x1) * 4 + 3] +
+        img[(y1 * offW + x0) * 4 + 3] +
+        img[(y1 * offW + x1) * 4 + 3]
+      ) * 0.25;
+      if (a >= 22) occ[y * cols + x] = 1;
+    }
+  }
+
+  const isBlockedCell = (px, py) => {
+    const gx = Math.round((px - startX) / cw);
+    const gy = Math.round((py - startY) / ch);
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = gy + dy;
+      if (ny < 0 || ny >= rows) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = gx + dx;
+        if (nx < 0 || nx >= cols) continue;
+        if (occ[ny * cols + nx]) return true;
+      }
+    }
+    return false;
+  };
+
   ctx.fillStyle = CONFIG.bgColor;
   ctx.fillRect(0, 0, innerWidth, innerHeight);
-  drawWaveform(lightBg);
+  drawSpectrumBars(lightBg, isBlockedCell);
   ctx.font = fontStr;
-
-  const img = octx.getImageData(0, 0, offW, offH).data;
 
   for (let y = 0; y < rows; y++) {
     const sy = startY + y * ch;
@@ -700,10 +752,10 @@ window.livelyAudioListener = function(audioArray) {
     const strength = clamp(spike * 2.8 + bass * 0.65, 0.35, 1.45);
     audio.beatPulse = Math.max(audio.beatPulse, Math.min(1, strength));
 
-    // Cute rhythmic head bob + alternating tilt + bouncy drill kick!
-    bob.vel += 145 * strength;
-    beatTilt.vel += audio.beatDir * 88 * strength;
-    sway.vel += audio.beatDir * 42 * strength;
+    // Snappy rhythmic dance bounce + alternating head/body tilt + drill whip!
+    bob.vel += 210 * strength;
+    beatTilt.vel += audio.beatDir * 140 * strength;
+    sway.vel += audio.beatDir * 72 * strength;
   }
 };
 
@@ -714,19 +766,20 @@ function frame(now) {
   const dt = Math.min(0.08, Math.max(0.001, (now - lastTime) * 0.001));
   lastTime = now;
 
-  // Smooth audio spectrum + activity fade
+  // Smooth audio spectrum + peak-hold decay + activity fade
   const audioAlive = (now - audio.lastData < 1500) && (now - audio.lastActive < CONFIG.audioIdleMs);
   const targetMusic = audioAlive ? 1 : 0;
   audio.musicLevel += (targetMusic - audio.musicLevel) * (1 - Math.exp(-(audioAlive ? 6.5 : 1.9) * dt));
-  audio.beatPulse *= Math.exp(-7.5 * dt);
-  audio.phase += dt * (2.4 + audio.bass * 7.5 + audio.beatPulse * 4.0) * Math.max(0.15, audio.musicLevel);
+  audio.beatPulse *= Math.exp(-8.5 * dt);
+  audio.phase += dt * (2.6 + audio.bass * 8.0 + audio.beatPulse * 4.5) * Math.max(0.15, audio.musicLevel);
 
-  const riseK = 1 - Math.exp(-20 * dt);
-  const fallK = 1 - Math.exp(-6.5 * dt);
+  const riseK = 1 - Math.exp(-22 * dt);
+  const fallK = 1 - Math.exp(-6.0 * dt);
   for (let i = 0; i < AUDIO_BINS; i++) {
     const tgt = audioAlive ? audioRaw[i] : 0;
     const kSpec = tgt > audioSmooth[i] ? riseK : fallK;
     audioSmooth[i] += (tgt - audioSmooth[i]) * kSpec;
+    peakHold[i] = Math.max(audioSmooth[i], peakHold[i] - dt * 0.32);
   }
   if (!audioAlive) {
     audio.bass *= Math.exp(-5 * dt);
@@ -749,15 +802,15 @@ function frame(now) {
   sway.vel += ((targetSway - sway.val) * 34 - sway.vel * 5.6) * dt;
   sway.val += sway.vel * dt;
 
-  // Head bob spring (vertical dip on beat + subtle groove sway while music plays)
-  const grooveBob = audio.musicLevel > 0.01 ? Math.sin(audio.phase * 1.1) * 1.8 * audio.musicLevel : 0;
-  bob.vel += ((grooveBob - bob.val) * 85 - bob.vel * 9.5) * dt;
-  bob.val = clamp(bob.val + bob.vel * dt, -6, 16);
+  // Head bob spring (snappy vertical dip on beat + continuous groove bounce while music plays)
+  const grooveBob = audio.musicLevel > 0.01 ? Math.sin(audio.phase * 1.1) * 3.8 * audio.musicLevel : 0;
+  bob.vel += ((grooveBob - bob.val) * 95 - bob.vel * 9.0) * dt;
+  bob.val = clamp(bob.val + bob.vel * dt, -8, 22);
 
-  // Rhythmic alternating head tilt spring
-  const grooveTilt = audio.musicLevel > 0.01 ? Math.sin(audio.phase * 0.55) * 2.0 * audio.musicLevel : 0;
-  beatTilt.vel += ((grooveTilt - beatTilt.val) * 52 - beatTilt.vel * 7.2) * dt;
-  beatTilt.val = clamp(beatTilt.val + beatTilt.vel * dt, -14, 14);
+  // Rhythmic alternating head & body tilt spring
+  const grooveTilt = audio.musicLevel > 0.01 ? Math.sin(audio.phase * 0.55) * 4.8 * audio.musicLevel : 0;
+  beatTilt.vel += ((grooveTilt - beatTilt.val) * 58 - beatTilt.vel * 6.8) * dt;
+  beatTilt.val = clamp(beatTilt.val + beatTilt.vel * dt, -16, 16);
 
   // Cute blush + tiny happy wiggle when cursor gets close
   const targetClose = active && mouse.distNorm < 0.34 ? clamp(1 - mouse.distNorm / 0.34, 0, 1) : 0;
