@@ -34,6 +34,12 @@ const CONFIG = {
   blinkMinMs: 2800,
   blinkMaxMs: 6000,
   blinkDurationMs: 145,
+  // Audio-reactive settings (active in Lively Wallpaper with --audio)
+  audioIdleMs: 1400,      // ms of silence before relaxing waveform & head bob
+  beatThreshold: 1.26,    // spike multiplier over rolling bass average
+  beatMin: 0.10,          // minimum bass energy to trigger a beat bob
+  beatCooldownMs: 210,    // min ms between consecutive beat bobs
+  showWaveform: true,     // horizontal ASCII waveform behind Teto
   worldW: 460,
   worldH: 390,
 };
@@ -53,8 +59,27 @@ const gaze = { tx: 0, ty: 0, x: 0, y: 0, prevX: 0 };
 const mouse = { inside: false, lastMove: -Infinity, distNorm: 1 };
 let closeBlend = 0;
 
-// Spring physics for giant bouncy twin drills
+// Spring physics for giant bouncy twin drills + beat head bob/tilt
 const sway = { val: 0, vel: 0 };
+const bob = { val: 0, vel: 0 };
+const beatTilt = { val: 0, vel: 0 };
+
+// Audio-reactive state (populated via Lively Wallpaper's livelyAudioListener)
+const AUDIO_BINS = 64;
+const audioRaw = new Float32Array(AUDIO_BINS);
+const audioSmooth = new Float32Array(AUDIO_BINS);
+const audio = {
+  lastData: -Infinity,
+  lastActive: -Infinity,
+  bassAvg: 0.08,
+  bass: 0,
+  energy: 0,
+  musicLevel: 0,
+  beatPulse: 0,
+  lastBeatAt: -Infinity,
+  beatDir: 1,
+  phase: 0,
+};
 
 // Blink state
 let nextBlinkAt = performance.now() + 2400;
@@ -272,7 +297,7 @@ function drawChibiTeto(now, openAmt) {
   octx.save();
   octx.translate(offW * 0.5, offH * 0.5);
   octx.scale(offW / CONFIG.worldW, offH / CONFIG.worldH);
-  octx.translate(0, 2 + breath);
+  octx.translate(0, 2 + breath + bob.val);
 
   // --- Tiny cute chibi body (stays anchored at bottom) ---
   octx.save();
@@ -372,8 +397,8 @@ function drawChibiTeto(now, openAmt) {
   // --- Giant oversized Chibi Head Assembly ---
   octx.save();
   const headX = gx * 11;
-  const headY = gy * 7.5;
-  const headRot = (gx * 5.8 - gy * 1.2 + wiggle) * Math.PI / 180;
+  const headY = gy * 7.5 + bob.val * 0.45;
+  const headRot = (gx * 5.8 - gy * 1.2 + wiggle + beatTilt.val) * Math.PI / 180;
   octx.translate(headX, headY + 54);
   octx.rotate(headRot);
   octx.scale(1 - Math.abs(gx) * 0.02, 1);
@@ -470,6 +495,85 @@ function drawChibiTeto(now, openAmt) {
   octx.restore(); // end world transform
 }
 
+// --- Horizontal ASCII waveform behind Teto (reacts to system audio) ---
+function drawWaveform(lightBg) {
+  if (!CONFIG.showWaveform || audio.musicLevel < 0.008) return;
+
+  const cw = CONFIG._cw;
+  const ch = CONFIG._ch;
+  const w = innerWidth;
+  const h = innerHeight;
+  const midY = h * 0.50;
+  const totalCols = Math.ceil(w / cw);
+  const maxAmpRows = Math.max(7, Math.floor((h * 0.30) / ch));
+  const waveChars = [" ", ".", ":", "-", "~", "=", "+", "*", "#"];
+  const level = audio.musicLevel;
+  const pulse = audio.beatPulse;
+  const phase = audio.phase;
+
+  ctx.font = fontStr;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (let c = 0; c < totalCols; c++) {
+    const u = (c + 0.5) / totalCols; // 0..1 across full width
+    const distCenter = Math.abs(u - 0.5) * 2; // 0 at center, 1 at left/right edges
+    // Mirror low -> high frequencies outward from center so bass frames Teto symmetrically
+    const binF = Math.pow(distCenter, 1.15) * (AUDIO_BINS - 1);
+    const b0 = Math.min(AUDIO_BINS - 1, Math.floor(binF));
+    const b1 = Math.min(AUDIO_BINS - 1, b0 + 1);
+    const frac = binF - b0;
+    const spec = audioSmooth[b0] * (1 - frac) + audioSmooth[b1] * frac;
+
+    // Gentle edge taper + center bass boost
+    const env = (0.35 + 0.65 * Math.sin(u * Math.PI)) * level;
+    const rawAmp = (spec * 1.18 + audio.bass * (1 - distCenter) * 0.32 + pulse * 0.20) * env;
+
+    // Oscillating horizontal wave ribbon + subtle harmonic echo
+    const wave1 = Math.sin(distCenter * 11.5 - phase * 1.0) * rawAmp;
+    const wave2 = Math.sin(distCenter * 19.0 + phase * 1.35) * rawAmp * 0.55;
+    const peak = clamp(Math.max(Math.abs(wave1), Math.abs(wave2), rawAmp * 0.38), 0, 1.05);
+    const span = Math.round(peak * maxAmpRows);
+    const centerX = c * cw + cw * 0.5;
+
+    // Subtle horizontal center baseline tick
+    if (span === 0) {
+      const a = 0.16 * level;
+      ctx.fillStyle = lightBg ? `rgba(110,40,65,${a.toFixed(2)})` : `rgba(155,75,105,${a.toFixed(2)})`;
+      ctx.fillText("-", centerX, midY);
+      continue;
+    }
+
+    // Draw mirrored vertical slice of the horizontal waveform
+    for (let dy = -span; dy <= span; dy++) {
+      const ady = Math.abs(dy);
+      const t = 1 - ady / (span + 0.6); // 1 at midline, 0 at outer wave edge
+      const onRibbon1 = Math.abs(dy - Math.round(wave1 * maxAmpRows)) <= 0;
+      const onRibbon2 = Math.abs(dy - Math.round(wave2 * maxAmpRows)) <= 0;
+
+      // Pick crisp ASCII glyph (brighter/denser on the travelling wave crests)
+      let gIdx = Math.round(t * 4.5 + (onRibbon1 ? 3.2 : 0) + (onRibbon2 ? 1.5 : 0) + pulse * 1.2);
+      gIdx = clamp(gIdx, 1, waveChars.length - 1);
+      const chGlyph = waveChars[gIdx];
+      if (chGlyph === " ") continue;
+
+      const alpha = clamp((0.14 + t * 0.34 + (onRibbon1 ? 0.30 : 0) + (onRibbon2 ? 0.12 : 0) + pulse * 0.16) * level, 0, 0.85);
+      if (lightBg) {
+        const r = Math.round(145 + (onRibbon1 ? 75 : 0) + pulse * 20);
+        const g = Math.round(45 + t * 35);
+        const b = Math.round(80 + t * 35);
+        ctx.fillStyle = `rgba(${Math.min(255, r)},${g},${b},${alpha.toFixed(2)})`;
+      } else {
+        const r = Math.round(128 + t * 65 + (onRibbon1 ? 52 : 0) + pulse * 25);
+        const g = Math.round(38 + t * 36 + (onRibbon1 ? 30 : 0) + pulse * 18);
+        const b = Math.round(70 + t * 48 + (onRibbon1 ? 36 : 0) + pulse * 20);
+        ctx.fillStyle = `rgba(${Math.min(255, r)},${Math.min(255, g)},${Math.min(255, b)},${alpha.toFixed(2)})`;
+      }
+      ctx.fillText(chGlyph, centerX, midY + dy * ch);
+    }
+  }
+}
+
 // --- Sample 2x offscreen canvas -> colored ASCII ---
 function renderAscii() {
   const cw = CONFIG._cw;
@@ -481,6 +585,7 @@ function renderAscii() {
 
   ctx.fillStyle = CONFIG.bgColor;
   ctx.fillRect(0, 0, innerWidth, innerHeight);
+  drawWaveform(lightBg);
   ctx.font = fontStr;
 
   const img = octx.getImageData(0, 0, offW, offH).data;
@@ -553,12 +658,80 @@ document.addEventListener("mouseleave", () => {
 });
 window.addEventListener("resize", resize);
 
+// --- Lively Wallpaper System Audio hook ---
+window.livelyAudioListener = function(audioArray) {
+  if (!audioArray || !audioArray.length) return;
+  const now = performance.now();
+  audio.lastData = now;
+
+  const isStereo128 = audioArray.length >= 128;
+  const count = Math.min(AUDIO_BINS, isStereo128 ? 64 : audioArray.length);
+  let bassSum = 0;
+  let energySum = 0;
+
+  for (let i = 0; i < count; i++) {
+    const l = Math.abs(audioArray[i] || 0);
+    const v = isStereo128 ? (l + Math.abs(audioArray[i + 64] || 0)) * 0.5 : l;
+    const clamped = clamp(v, 0, 1.35);
+    audioRaw[i] = clamped;
+    if (i < 6) bassSum += clamped;
+    if (i < 28) energySum += clamped;
+  }
+
+  const bass = bassSum / Math.min(6, count);
+  const energy = energySum / Math.min(28, count);
+  audio.bass = bass;
+  audio.energy = energy;
+
+  if (energy > 0.025 || bass > 0.04) {
+    audio.lastActive = now;
+  }
+
+  // Rolling baseline for adaptive beat detection (works for quiet & loud tracks)
+  audio.bassAvg = audio.bassAvg * 0.92 + bass * 0.08;
+  const spike = bass - audio.bassAvg;
+  if (
+    bass > CONFIG.beatMin &&
+    bass > audio.bassAvg * CONFIG.beatThreshold &&
+    now - audio.lastBeatAt > CONFIG.beatCooldownMs
+  ) {
+    audio.lastBeatAt = now;
+    audio.beatDir *= -1;
+    const strength = clamp(spike * 2.8 + bass * 0.65, 0.35, 1.45);
+    audio.beatPulse = Math.max(audio.beatPulse, Math.min(1, strength));
+
+    // Cute rhythmic head bob + alternating tilt + bouncy drill kick!
+    bob.vel += 145 * strength;
+    beatTilt.vel += audio.beatDir * 88 * strength;
+    sway.vel += audio.beatDir * 42 * strength;
+  }
+};
+
 function frame(now) {
   requestAnimationFrame(frame);
   if (now - lastTime < 1000 / CONFIG.fpsCap) return;
 
   const dt = Math.min(0.08, Math.max(0.001, (now - lastTime) * 0.001));
   lastTime = now;
+
+  // Smooth audio spectrum + activity fade
+  const audioAlive = (now - audio.lastData < 1500) && (now - audio.lastActive < CONFIG.audioIdleMs);
+  const targetMusic = audioAlive ? 1 : 0;
+  audio.musicLevel += (targetMusic - audio.musicLevel) * (1 - Math.exp(-(audioAlive ? 6.5 : 1.9) * dt));
+  audio.beatPulse *= Math.exp(-7.5 * dt);
+  audio.phase += dt * (2.4 + audio.bass * 7.5 + audio.beatPulse * 4.0) * Math.max(0.15, audio.musicLevel);
+
+  const riseK = 1 - Math.exp(-20 * dt);
+  const fallK = 1 - Math.exp(-6.5 * dt);
+  for (let i = 0; i < AUDIO_BINS; i++) {
+    const tgt = audioAlive ? audioRaw[i] : 0;
+    const kSpec = tgt > audioSmooth[i] ? riseK : fallK;
+    audioSmooth[i] += (tgt - audioSmooth[i]) * kSpec;
+  }
+  if (!audioAlive) {
+    audio.bass *= Math.exp(-5 * dt);
+    audio.bassAvg = audio.bassAvg * Math.exp(-2 * dt) + 0.05 * (1 - Math.exp(-2 * dt));
+  }
 
   const active = mouse.inside && (now - mouse.lastMove < CONFIG.idleMs);
   const targetX = active ? gaze.tx : 0;
@@ -575,6 +748,16 @@ function frame(now) {
   const targetSway = clamp(-vx * 2.1 + gaze.x * 2.8, -15, 15);
   sway.vel += ((targetSway - sway.val) * 34 - sway.vel * 5.6) * dt;
   sway.val += sway.vel * dt;
+
+  // Head bob spring (vertical dip on beat + subtle groove sway while music plays)
+  const grooveBob = audio.musicLevel > 0.01 ? Math.sin(audio.phase * 1.1) * 1.8 * audio.musicLevel : 0;
+  bob.vel += ((grooveBob - bob.val) * 85 - bob.vel * 9.5) * dt;
+  bob.val = clamp(bob.val + bob.vel * dt, -6, 16);
+
+  // Rhythmic alternating head tilt spring
+  const grooveTilt = audio.musicLevel > 0.01 ? Math.sin(audio.phase * 0.55) * 2.0 * audio.musicLevel : 0;
+  beatTilt.vel += ((grooveTilt - beatTilt.val) * 52 - beatTilt.vel * 7.2) * dt;
+  beatTilt.val = clamp(beatTilt.val + beatTilt.vel * dt, -14, 14);
 
   // Cute blush + tiny happy wiggle when cursor gets close
   const targetClose = active && mouse.distNorm < 0.34 ? clamp(1 - mouse.distNorm / 0.34, 0, 1) : 0;
