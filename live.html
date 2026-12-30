@@ -30,7 +30,7 @@
 <iframe id="stage" title="Active wallpaper"></iframe>
 <script>
 // Query options:
-//   ?w=SolarSystem.html -> pin a specific wallpaper (auto-reloads when its version bumps)
+//   ?w=SolarSystem.html -> load a specific wallpaper (defaults to first entry in config.json)
 //   ?poll=3             -> poll interval in seconds (great for local live editing)
 const params = new URLSearchParams(location.search);
 const pinnedFile = params.get("w");
@@ -86,11 +86,10 @@ async function syncConfig() {
     const res = await fetch(`config.json?t=${Date.now()}`, { cache: "no-store" });
     if (res.ok) {
       const cfg = await res.json();
-      const file = pinnedFile || cfg.active || "SolarSystem.html";
-      const entry = Array.isArray(cfg.wallpapers)
-        ? cfg.wallpapers.find(item => item.file === file)
-        : null;
-      const version = String(entry?.version ?? cfg.version ?? "1");
+      const list = Array.isArray(cfg.wallpapers) ? cfg.wallpapers : [];
+      const file = pinnedFile || list[0]?.file || "SolarSystem.html";
+      const entry = list.find(item => item.file === file) || null;
+      const version = String(entry?.version ?? "1");
       loadWallpaper(file, version);
 
       if (!Number.isFinite(pollOverride) && Number.isFinite(cfg.pollSeconds) && cfg.pollSeconds >= 5) {

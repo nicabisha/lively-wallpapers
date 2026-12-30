@@ -24,7 +24,7 @@ Open the [gallery](https://nicabisha.github.io/lively-wallpapers/), click **Copy
 
 Pinned URLs stay locked to the wallpaper you picked while still auto-reloading whenever that wallpaper's `version` bumps in `config.json`.
 
-*(Plain `live.html` with no `?w=` follows the `active` field in `config.json` as a personal remote-switchable default.)*
+*(Plain `live.html` with no `?w=` falls back to the first entry in `config.json`.)*
 
 ### Option 2: Local file (offline, instant)
 Download/clone the repo and drag any `.html` file directly into Lively Wallpaper.
@@ -66,7 +66,6 @@ Each entry in `config.json` has its own `version`, so updating one wallpaper **o
 
 - **Add a new wallpaper:** drop `MyWallpaper.html` in the repo root, add an entry under `wallpapers` in `config.json`, and push. Other people's pinned wallpapers won't be affected.
 - **Push an update:** bump that wallpaper's `"version"` string and push.
-- **Switch the fallback default:** change `"active"` in `config.json` (only affects plain `live.html`, not pinned `?w=...` URLs).
 
 ## Credits & Inspiration
 
